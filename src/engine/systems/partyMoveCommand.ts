@@ -118,7 +118,9 @@ export function resolvePartyMoveCommand<TState extends PartyMoveState>(
     }
 
     const movedVitals = deps.applyPartyMoveFatigue(state);
-    const target = resolvePartyMoveTarget(state.position, state.direction, command);
+    const [y, x] = state.position;
+    const backingUpStairs = command === 'backward' && deps.getTile(state.level, x, y)?.type === 'Stairs';
+    const target = backingUpStairs ? { y, x } : resolvePartyMoveTarget(state.position, state.direction, command);
     if (deps.isPartyStepBlockedByCreature(state, state.level, target.x, target.y)) {
         return {
             patch: movedVitals ? { championVitals: movedVitals } : state,

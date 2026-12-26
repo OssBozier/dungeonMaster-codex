@@ -7,6 +7,7 @@ type FearUtilitySound = 'horn' | 'war-cry' | null;
 
 type FearUtilityActionDeps = {
     getCreatureDef: (typeId: number) => CreatureDef | undefined;
+    warCryInfluenceLevel?: number;
     randomInt: (max: number) => number;
     quantizeDurationMs: (durationMs: number) => number;
     timerTickMs: number;
@@ -52,21 +53,25 @@ export function resolveFearUtilityAction(
     const clearLastSeenIds: string[] = [];
     let testedCreatureCount = 0;
 
-    for (const creature of frontCreatures) {
+    // F401 checks War Cry once per target group, even when a square holds
+    // several members. The Influence level starts at one for an untrained hero.
+    const warCry = action === 'War Cry';
+    const power = frightAmount + (warCry ? deps.warCryInfluenceLevel ?? 1 : 0);
+    for (const creature of warCry ? frontCreatures.slice(0, 1) : frontCreatures) {
         const creatureDef = deps.getCreatureDef(creature.typeId);
         if (!creatureDef) continue;
         testedCreatureCount += 1;
 
         const fearResistance = creatureDef.fearResistance;
         if (fearResistance >= 15) continue;
-        if (fearResistance > deps.randomInt(Math.max(1, frightAmount))) continue;
+        if (fearResistance > deps.randomInt(Math.max(1, power))) continue;
 
         const frightTicks = Math.max(8, (16 - fearResistance) << 2);
-        frightenedCreatures.push({
-            id: creature.id,
-            expiresAt: now + deps.quantizeDurationMs(frightTicks * deps.timerTickMs),
-        });
-        clearLastSeenIds.push(creature.id);
+        const expiresAt = now + deps.quantizeDurationMs(frightTicks * deps.timerTickMs);
+        for (const member of warCry ? frontCreatures : [creature]) {
+            frightenedCreatures.push({ id: member.id, expiresAt });
+            clearLastSeenIds.push(member.id);
+        }
     }
 
     return {

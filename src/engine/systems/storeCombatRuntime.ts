@@ -44,6 +44,8 @@ import type {
     ProjectileEffect,
 } from '../runtimeTypes';
 import { buildRuntimeCastResult } from './storeFeedbackRuntime';
+import { buildThrownAttackProjectile } from './attackPhysicalProjectiles';
+import { throwWeight } from './dragThrow';
 import { isTrickWallBlocking } from './trickWallState';
 import {
     getChampionSkillLevelFromXP,
@@ -65,6 +67,7 @@ type ChampionMasteryStateLike = {
 };
 
 type ThrowStateLike = ChampionMasteryStateLike & {
+    elapsedGameTimeTicks: number;
     championEquipment: Record<number, ChampionEquipment>;
     championVitals: Record<number, ChampionVitals>;
     activePotionBoosts: ActivePotionBoost[];
@@ -462,57 +465,47 @@ export function buildDragThrowProjectile<TState extends ThrowStateLike>(
 ): Projectile {
     const equip = state.championEquipment[championId] ?? {};
     const descriptor = getOriginalWeaponReference(item);
-    const fighterMastery = getChampionMasteryLevel(state, championId, 'fighter');
-    const ninjaMastery = getChampionMasteryLevel(state, championId, 'ninja');
-    const currentStamina = state.championVitals[championId]?.stamina;
-    const throwRange = originalThrowingDistance(
-        champion,
-        equip,
-        currentStamina,
-        item,
-        descriptor,
-        fighterMastery,
-        ninjaMastery,
-        deps.getChampionRuntimeBonuses(
-            champion,
-            state.championVitals[championId],
-            state.activePotionBoosts,
-        ),
-        deps.randomFraction,
-    );
-    const launchBonus = descriptor && descriptor.rawClass <= 12 ? descriptor.kineticEnergy : 1;
-    const rawRange = throwRange + launchBonus;
-    const finalRange = Math.max(
-        1,
-        rawRange + Math.floor(deps.randomFraction() * 8) + Math.floor(rawRange / 3) + ninjaMastery,
-    );
-    const baseDamage = Math.max(6, descriptor?.damage ?? Math.round((descriptor?.weightKg ?? 1) * 8));
-    const maxDamage = Math.max(
-        10,
-        baseDamage * 4 + fighterMastery * 3 + ninjaMastery * 4 + Math.floor(deps.randomFraction() * 18),
-    );
-    const minDamage = Math.max(2, Math.floor(maxDamage * 0.55));
-    const decay = Math.max(3, 9 - Math.min(6, ninjaMastery));
-    const explosionOnImpact = getThrownPotionExplosionEffect(item);
-    const explosionAttack = explosionOnImpact ? Math.max(1, item.potionPower ?? 40) : undefined;
-    const now = deps.nowMs();
+    const vitals = state.championVitals[championId];
+    const currentStamina = vitals?.stamina ?? champion.stamina;
+    const runtimeBonuses = deps.getChampionRuntimeBonuses(champion, vitals, state.activePotionBoosts);
+    const randomInt = (limit: number) => Math.floor(deps.randomFraction() * limit);
+    const swing = getChampionMasteryLevel(state, championId, 'swing');
+    const throwing = getChampionMasteryLevel(state, championId, 'throw');
 
-    return {
-        id: `drag_throw_${now}_${deps.randomFraction().toString(36).slice(2)}`,
-        level: state.level,
-        x: state.position[1],
-        y: state.position[0],
-        direction: state.direction,
-        effect: 'physical',
-        damage: [minDamage, maxDamage],
-        nextMoveAt: now,
-        remainingRange: finalRange,
-        remainingAttack: maxDamage,
-        stepDecay: decay,
-        physicalItem: buildDroppedItem(item, state.level, state.position[1], state.position[0]),
-        explosionOnImpact,
-        explosionAttack,
-    };
+    // ST 1.2 F312. Weight and load are measured in tenths of a kilogram.
+    // Only the lower half of the stamina bar reduces throwing strength.
+    let strength = getEffectiveChampionStatsWithBonuses(champion, equip, runtimeBonuses).strength + randomInt(16);
+    const weight = throwWeight(item);
+    const limit = (getChampionMaxLoad(champion, equip, currentStamina, vitals?.wounds, runtimeBonuses) * 10) >> 4;
+    const upper = limit + ((limit - 12) >> 1);
+    if (weight <= limit) strength += weight - 12;
+    else if (weight <= upper) strength += (weight - limit) >> 1;
+    else strength -= (weight - upper) * 2;
+    if (descriptor) {
+        const cls = descriptor.rawClass;
+        strength += descriptor.damage;
+        if (cls === 0 || cls === 2) strength += 2 * swing;
+        if (cls > 0 && cls < 16) strength += 2 * throwing;
+        if (cls >= 16 && cls < 112) strength += 2 * getChampionMasteryLevel(state, championId, 'shoot');
+    }
+    const half = champion.stamina >> 1;
+    if (currentStamina < half) strength = (strength >> 1) + Math.trunc((strength >> 1) * currentStamina / half);
+    if (vitals?.wounds.rightHand) strength >>= 1;
+    const distance = Math.min(100, Math.max(0, strength >> 1));
+
+    // Hand throws use the same launch rule as the Throw action (F328).
+    const projectile = buildThrownAttackProjectile({
+        champion, equip, item, descriptor, currentStamina, runtimeBonuses,
+        fighterMastery: swing, ninjaMastery: throwing,
+        level: state.level, position: state.position, direction: state.direction, now: deps.nowMs(),
+    }, {
+        originalThrowingDistance: () => distance,
+        getThrownPotionExplosionEffect,
+        buildDroppedItem,
+        randomInt,
+        buildIdSuffix: () => deps.randomFraction().toString(36).slice(2),
+    });
+    return { ...projectile, launchedBy: 'party', nextCellGameTick: state.elapsedGameTimeTicks + 1 };
 }
 
 export function dropCreatureCarriedItems(

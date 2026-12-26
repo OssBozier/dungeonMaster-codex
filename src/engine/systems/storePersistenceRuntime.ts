@@ -1,4 +1,5 @@
 import type { PersistedSaveData } from '../runtimeTypes';
+import { sanitizeOpenTeleporterKeys } from './disabledTeleporters';
 import {
     buildPersistedSaveData as buildPersistedSaveDataSystem,
     hydratePersistedGameState as hydratePersistedGameStateSystem,
@@ -49,6 +50,7 @@ export function buildStoreLoadedGamePatch<
         LoadedPersistedGameStateLike<TPendingSensorEvent, TPendingGeneratorSpawnEvent>
     >({
         ...hydrated,
+        openTeleporters: sanitizeOpenTeleporterKeys(hydrated.openTeleporters),
         pendingSensorEvents: hydrated.pendingSensorEvents as TPendingSensorEvent[],
         pendingGeneratorSpawns: hydrated.pendingGeneratorSpawns as TPendingGeneratorSpawnEvent[],
     });

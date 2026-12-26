@@ -411,7 +411,7 @@ export function buildStoreTickSpellsRuntimePatch(
                     attackNow,
                 ) =>
                     deps.resolveChampionIncomingAttack(
-                        currentState,
+                        currentState.sleeping && !incomingState.sleeping ? { ...currentState, sleeping: false } : currentState,
                         incomingState,
                         targetChampion,
                         currentVitals,

@@ -94,6 +94,13 @@ export function resolveTeleporterStepTransport<
         'party',
     );
 
+    // A scope mismatch leaves the destination unchanged. Walk normally across
+    // creature fences and item-only squares, including their floor sensors.
+    if (resolvedTransport.level === state.level && resolvedTransport.x === nx &&
+        resolvedTransport.y === ny && resolvedTransport.direction === state.direction) {
+        return null;
+    }
+
     deps.playTeleport();
 
     if (resolvedTransport.level !== state.level) {

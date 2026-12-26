@@ -27,14 +27,16 @@ export function normalizeChampionCurrentStats(
     currentStats: Partial<ChampionVitals['currentStats']> | undefined,
 ): ChampionVitals['currentStats'] {
     const fallback = createChampionCurrentStats(champion);
+    // A temporary loss can leave the current stat below its normal maximum.
+    // Recover gradually in survivalState, including after a save or a drink.
     return {
         luck: currentStats?.luck ?? fallback.luck,
-        strength: Math.max(fallback.strength, currentStats?.strength ?? fallback.strength),
-        dexterity: Math.max(fallback.dexterity, currentStats?.dexterity ?? fallback.dexterity),
-        wisdom: Math.max(fallback.wisdom, currentStats?.wisdom ?? fallback.wisdom),
-        vitality: Math.max(fallback.vitality, currentStats?.vitality ?? fallback.vitality),
-        antiMagic: Math.max(fallback.antiMagic, currentStats?.antiMagic ?? fallback.antiMagic),
-        antiFire: Math.max(fallback.antiFire, currentStats?.antiFire ?? fallback.antiFire),
+        strength: Math.max(0, currentStats?.strength ?? fallback.strength),
+        dexterity: Math.max(0, currentStats?.dexterity ?? fallback.dexterity),
+        wisdom: Math.max(0, currentStats?.wisdom ?? fallback.wisdom),
+        vitality: Math.max(0, currentStats?.vitality ?? fallback.vitality),
+        antiMagic: Math.max(0, currentStats?.antiMagic ?? fallback.antiMagic),
+        antiFire: Math.max(0, currentStats?.antiFire ?? fallback.antiFire),
     };
 }
 

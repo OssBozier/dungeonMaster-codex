@@ -46,7 +46,7 @@ type ResolveBlockedSpellProjectileConsequencesArgs = {
         x: number,
         y: number,
         attack: number,
-        elapsedGameTimeTicks: number,
+        nextPulseGameTick: number,
         visualScale: number,
     ) => ActivePoisonCloud;
     rollExplosionBurstAttack: (
@@ -80,8 +80,8 @@ export function resolveBlockedSpellProjectileConsequences({
             level,
             x,
             y,
-            projectileAttack,
-            elapsedGameTimeTicks,
+            initialRange || projectileAttack,
+            elapsedGameTimeTicks + 1,
             visualScale * 1.08,
         )
         : null;

@@ -2,8 +2,10 @@ import type { GameTile } from '../../types/game';
 import type { ActiveFluxcage, Direction } from '../runtimeTypes';
 import { getDirectionStep } from './directionState';
 import { isTrickWallPassable } from './trickWallState';
+import { originalTimerTicksToMs } from '../time';
 
-export const FLUXCAGE_DURATION_MS = 120_000;
+// English ST 1.2 schedules removal of each cage 100 ticks after its cast.
+export const FLUXCAGE_DURATION_MS = originalTimerTicksToMs(100);
 
 type FluxcageTileLookupDeps = {
     getMapTile: (level: number, x: number, y: number) => GameTile | undefined;

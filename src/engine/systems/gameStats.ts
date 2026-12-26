@@ -455,9 +455,10 @@ function buildDamageTakenByCreatureDelta(
     before: StatsTransitionState,
     after: StatsTransitionState,
 ): GameStatsNamedCounters {
+    if (before.damageEvents === after.damageEvents || !after.damageEvents?.length) return {};
     const beforeIds = new Set((before.damageEvents ?? []).map((event) => event.id));
     const next: GameStatsNamedCounters = {};
-    for (const event of after.damageEvents ?? []) {
+    for (const event of after.damageEvents) {
         if (beforeIds.has(event.id)) continue;
         if (event.target !== 'champion') continue;
         const sourceName = typeof event.sourceName === 'string' ? event.sourceName.trim() : '';
@@ -515,23 +516,36 @@ export function buildGameStatsTransitionDelta(
     after: StatsTransitionState,
     damageSource: GameStatsDamageSource,
 ): GameStatsDelta {
+    // Timer and cooldown updates usually share every combat input. Level changes
+    // still need a checkpoint even when no combat data changed.
+    if (
+        before.creatures === after.creatures &&
+        before.championVitals === after.championVitals &&
+        before.damageEvents === after.damageEvents &&
+        before.deadChampions === after.deadChampions &&
+        before.level === after.level
+    ) return {};
+
     const damageDealt: Partial<GameStatsDamageTotals> = {};
     const damageTaken: Partial<GameStatsDamageTotals> = {};
     const byCreature: Record<string, number> = {};
     const damageTakenByCreature = buildDamageTakenByCreatureDelta(before, after);
     let monstersKilled = 0;
 
-    const afterCreatures = new Map(after.creatures.map((creature) => [creature.id, creature]));
-    for (const creature of before.creatures) {
-        if (!creature.alive) continue;
-        const nextCreature = afterCreatures.get(creature.id);
-        if (!nextCreature) continue;
-        const dealt = Math.max(0, creature.currentHP - nextCreature.currentHP);
-        addDamageSource(damageDealt, damageSource, dealt);
-        if (nextCreature.alive === false || nextCreature.currentHP <= 0) {
-            monstersKilled += 1;
-            const creatureName = CREATURE_TYPES[creature.typeId]?.name ?? `Creature ${creature.typeId}`;
-            byCreature[creatureName] = addNumber(byCreature[creatureName], 1);
+    if (before.creatures !== after.creatures) {
+        const afterCreatures = new Map<string, CreatureInstance>();
+        for (const creature of after.creatures) afterCreatures.set(creature.id, creature);
+        for (const creature of before.creatures) {
+            if (!creature.alive) continue;
+            const nextCreature = afterCreatures.get(creature.id);
+            if (!nextCreature) continue;
+            const dealt = Math.max(0, creature.currentHP - nextCreature.currentHP);
+            addDamageSource(damageDealt, damageSource, dealt);
+            if (nextCreature.alive === false || nextCreature.currentHP <= 0) {
+                monstersKilled += 1;
+                const creatureName = CREATURE_TYPES[creature.typeId]?.name ?? `Creature ${creature.typeId}`;
+                byCreature[creatureName] = addNumber(byCreature[creatureName], 1);
+            }
         }
     }
 

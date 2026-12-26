@@ -87,7 +87,7 @@ export function buildEndgameFramePatch<
     const messagePhaseAge = Math.max(0, age - messagePhaseStartedAt);
     const nextMessageCount = Math.min(
         sequence.messages.length,
-        Math.floor(messagePhaseAge / deps.messageIntervalMs),
+        age < messagePhaseStartedAt ? 0 : 1 + Math.floor(messagePhaseAge / deps.messageIntervalMs),
     );
 
     let nextSequence = sequence;
@@ -145,7 +145,8 @@ export function buildEndgameFramePatch<
         changed = true;
     }
 
-    if (age >= messagePhaseStartedAt + (sequence.messages.length * deps.messageIntervalMs) + deps.finalDelayMs) {
+    const lastPageAt = messagePhaseStartedAt + Math.max(0, sequence.messages.length - 1) * deps.messageIntervalMs;
+    if (age >= lastPageAt + deps.finalDelayMs) {
         return {
             reachedVictory: true,
             patch: {
@@ -178,6 +179,7 @@ type ApplyEndgameFrameState<
     gamePhase: 'title' | 'exploration' | 'mirror_open' | 'endgame' | 'alternate_ending' | 'victory' | 'game_over';
     activeMirrorChampionId: number | null;
     activePartyMemberId: number | null;
+    activeFluxcages?: unknown[];
     sleeping: boolean;
 };
 
@@ -202,6 +204,7 @@ export function applyEndgameFrameState<
             ...(endgameFrame.patch ?? {}),
             gamePhase: 'victory',
             endgameSequence: null,
+                activeFluxcages: [],
             activeMirrorChampionId: null,
             activePartyMemberId: null,
             sleeping: false,

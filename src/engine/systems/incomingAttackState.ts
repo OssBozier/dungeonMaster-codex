@@ -37,6 +37,7 @@ export type IncomingAttackDebug = {
 };
 
 type IncomingAttackState = {
+    sleeping?: boolean;
     championEquipment: Record<number, ChampionEquipment>;
     activePotionBoosts: ActivePotionBoost[];
     activeShields: PartyShield[];
@@ -162,10 +163,11 @@ export function resolveChampionIncomingAttack(
                         woundSlot,
                         attackType === 'Sharp',
                     );
-                    defense += detailed.value;
-                    defenseSlotBreakdown.push(detailed.debug);
+                    const value = state.sleeping ? Math.floor(detailed.value / 2) : detailed.value;
+                    defense += value;
+                    defenseSlotBreakdown.push({ ...detailed.debug, finalDefense: value });
                 } else {
-                    defense += deps.computeChampionWoundDefense(
+                    const value = deps.computeChampionWoundDefense(
                         state,
                         champion.id,
                         champion,
@@ -173,6 +175,7 @@ export function resolveChampionIncomingAttack(
                         woundSlot,
                         attackType === 'Sharp',
                     );
+                    defense += state.sleeping ? Math.floor(value / 2) : value;
                 }
             }
             defense = Math.floor(defense / allowedSlots.length);

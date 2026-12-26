@@ -135,11 +135,12 @@ export function applyFloorItemTeleporterEffects<
         );
 
         const teleportedItem: FloorItem = {
+            // Moving a floor item to another square retains its cell. On ST
+            // map 8 the potion and chest arrive in two different corners.
             ...item,
             mapIndex: resolvedTransport.level,
             x: resolvedTransport.x,
             y: resolvedTransport.y,
-            tilePos: 'North',
         };
         const nextTeleportedFloorItems = [...withoutSourceItem, teleportedItem];
         const enterState = deps.buildSensorStateSnapshot({

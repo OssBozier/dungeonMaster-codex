@@ -14,9 +14,11 @@ import { applyProjectileCreatureHit } from './tickProjectileCreatureHit';
 import { applyProjectilePartyHit } from './tickProjectilePartyHit';
 import { resolveProjectileContinuation } from './projectileContinuation';
 import { resolveProjectileTraversalStep } from './projectileTraversal';
+import { advanceSleepProjectile } from './sleepProjectileFlight';
 import { tickPoisonClouds } from './tickPoisonClouds';
 
 type SpellProjectileTickState = {
+    sleeping: boolean;
     projectiles: Projectile[];
     creatures: CreatureInstance[];
     damageEvents: DamageEvent[];
@@ -56,7 +58,7 @@ type SpellProjectileTickDeps = {
     applyPoisonCharacter: Parameters<typeof applyProjectilePartyHit>[7]['applyPoisonCharacter'];
     buildDeathDrop: Parameters<typeof applyProjectilePartyHit>[7]['buildDeathDrop'];
     applyPartySpellBacklashDamage: Parameters<typeof applyProjectilePartyHit>[7]['applyPartySpellBacklashDamage'];
-    applyPartyWideIncomingAttack: Parameters<typeof applyProjectilePartyHit>[7]['applyPartyWideIncomingAttack'];
+    applyPartyWideIncomingAttack: Parameters<typeof tickPoisonClouds>[3]['applyPartyWideIncomingAttack'];
     rollExplosionBurstAttack: Parameters<typeof applyProjectileCreatureHit>[10]['rollExplosionBurstAttack'];
     gridSize: number;
     rollSourceBackedImpact: Parameters<typeof applyProjectileCreatureHit>[10]['rollSourceBackedImpact'];
@@ -71,7 +73,6 @@ type SpellProjectileTickDeps = {
     normalizeCreatureCellsOnTile: Parameters<typeof applyProjectileCreatureHit>[10]['normalizeCreatureCellsOnTile'];
     buildDeathDustEvent: Parameters<typeof applyProjectileCreatureHit>[10]['buildDeathDustEvent'];
     buildCreatureDamageEvent: Parameters<typeof applyProjectileCreatureHit>[10]['buildCreatureDamageEvent'];
-    buildLingeringPoisonCloud: Parameters<typeof applyProjectileCreatureHit>[10]['buildLingeringPoisonCloud'];
     rollPoisonCloudPulseAttack: Parameters<typeof tickPoisonClouds>[3]['rollPoisonCloudPulseAttack'];
     onDoorMotion: (durationMs: number, volume: number) => void;
     doorToggleSoundDurationMs: number;
@@ -81,6 +82,7 @@ type SpellProjectileTickDeps = {
 };
 
 type SpellProjectileTickResult = {
+    sleeping: boolean;
     keepProjectiles: Projectile[];
     creatures: CreatureInstance[];
     damageEvents: DamageEvent[];
@@ -98,6 +100,7 @@ type SpellProjectileTickResult = {
 };
 
 type ProjectileImpactMutableState = {
+    sleeping: boolean;
     creatures: CreatureInstance[];
     damageEvents: DamageEvent[];
     spellVisualEvents: SpellVisualEvent[];
@@ -153,7 +156,7 @@ function resolveProjectileImpactOnSquare(
                 activePoisonClouds: runtime.activePoisonClouds,
                 activeShields: state.activeShields,
                 activePotionBoosts: state.activePotionBoosts,
-                championCombat: state.championCombat,
+                sleeping: runtime.sleeping,
                 lastCreatureAttackGameTick: nextLastCreatureAttackGameTick,
             },
             {
@@ -164,7 +167,6 @@ function resolveProjectileImpactOnSquare(
                 randomInt: deps.randomInt,
                 buildDeathDrop: deps.buildDeathDrop,
                 applyPartySpellBacklashDamage: deps.applyPartySpellBacklashDamage,
-                applyPartyWideIncomingAttack: deps.applyPartyWideIncomingAttack,
                 rollExplosionBurstAttack: deps.rollExplosionBurstAttack,
                 buildActivePoisonCloud: deps.buildActivePoisonCloud,
                 buildDroppedItem: deps.buildDroppedItem,
@@ -186,6 +188,7 @@ function resolveProjectileImpactOnSquare(
                 damageEvents: partyHit.damageEvents,
                 spellVisualEvents: partyHit.spellVisualEvents,
                 activePoisonClouds: partyHit.activePoisonClouds,
+                sleeping: partyHit.sleeping,
                 lastCreatureAttackGameTick: nextLastCreatureAttackGameTick,
             },
         };
@@ -236,7 +239,6 @@ function resolveProjectileImpactOnSquare(
             normalizeCreatureCellsOnTile: deps.normalizeCreatureCellsOnTile,
             buildDeathDustEvent: deps.buildDeathDustEvent,
             buildCreatureDamageEvent: deps.buildCreatureDamageEvent,
-            buildLingeringPoisonCloud: deps.buildLingeringPoisonCloud,
             buildActivePoisonCloud: deps.buildActivePoisonCloud,
             getThrownExplosionVisualScale: deps.getThrownExplosionVisualScale,
             buildDroppedItem: deps.buildDroppedItem,
@@ -261,6 +263,7 @@ export function runSpellProjectileTickRuntime(
     deps: SpellProjectileTickDeps,
 ): SpellProjectileTickResult {
     const keepProjectiles: Projectile[] = [];
+    let sleeping = state.sleeping;
     let creatures = state.creatures;
     let damageEvents = state.damageEvents;
     let spellVisualEvents = state.spellVisualEvents;
@@ -275,8 +278,31 @@ export function runSpellProjectileTickRuntime(
     let activePoisonClouds = state.activePoisonClouds;
     let lastCreatureAttackGameTick = state.lastCreatureAttackGameTick;
 
-    for (const projectile of state.projectiles) {
-        if (projectile.effect !== 'open' && projectile.nextMoveAt <= deps.now) {
+    for (const shot of state.projectiles) {
+        let projectile = shot;
+        const stepMs = shot.effect === 'physical' ? deps.physicalProjectileStepMs : deps.projectileStepMs;
+        // A hand throw can straddle sleep. Never spend its first free step
+        // twice or stop the flight when attack reaches zero before energy.
+        const cellFlight = state.sleeping || shot.nextCellGameTick !== undefined;
+        if (shot.nextCellGameTick !== undefined) {
+            if (shot.nextCellGameTick > deps.currentGameTick) {
+                keepProjectiles.push(shot);
+                continue;
+            }
+            projectile = { ...shot, nextCellGameTick: deps.currentGameTick + 1 };
+        }
+        if (cellFlight && shot.flightStep && shot.flightStep.waitTicks > 0) {
+            keepProjectiles.push({
+                ...projectile,
+                nextMoveAt: deps.now + stepMs * shot.flightStep.waitTicks / 2,
+                flightStep: { ...shot.flightStep, waitTicks: shot.flightStep.waitTicks - 1 },
+            });
+            continue;
+        }
+        const checkCurrentSquare = cellFlight
+            ? !!shot.flightStep || shot.launchedBy === 'wall'
+            : projectile.nextMoveAt <= deps.now;
+        if (projectile.effect !== 'open' && checkCurrentSquare) {
             const immediateImpact = resolveProjectileImpactOnSquare(
                 projectile,
                 projectile.level,
@@ -295,10 +321,11 @@ export function runSpellProjectileTickRuntime(
                     deadChampions,
                     selectedChampionIndex,
                     activePoisonClouds,
+                    sleeping,
                     lastCreatureAttackGameTick,
                 },
                 deps,
-                { skipCreatureImpactOnLaunchSquare: true },
+                { skipCreatureImpactOnLaunchSquare: !shot.flightStep },
             );
             if (immediateImpact.consumed) {
                 ({
@@ -313,15 +340,31 @@ export function runSpellProjectileTickRuntime(
                     deadChampions,
                     selectedChampionIndex,
                     activePoisonClouds,
+                    sleeping,
                     lastCreatureAttackGameTick,
                 } = immediateImpact.nextState);
                 continue;
             }
         }
 
+        if (cellFlight) {
+            const step = advanceSleepProjectile(
+                projectile, state.level, deps.now, stepMs, deps.buildDroppedItem,
+            );
+            if (step.kind === 'expired') {
+                if (step.drop) floorItems = [...floorItems, step.drop];
+                continue;
+            }
+            if (step.kind === 'stay') {
+                keepProjectiles.push(step.projectile);
+                continue;
+            }
+            projectile = step.projectile;
+        }
+
         const traversal = resolveProjectileTraversalStep(
             {
-                projectile,
+                projectile: cellFlight ? { ...projectile, nextMoveAt: deps.now } : projectile,
                 now: deps.now,
                 currentGameTick: deps.currentGameTick,
                 openDoors,
@@ -369,6 +412,16 @@ export function runSpellProjectileTickRuntime(
         const x = traversal.x;
         const y = traversal.y;
         const direction = traversal.direction;
+        if (cellFlight) {
+            // Impacts with occupants are tested at the next cell event.
+            // Terrain, including teleporters, has already been resolved.
+            keepProjectiles.push({
+                ...projectile, level: projectileLevel, x, y, direction,
+                flightStep: { crossesSquare: false, waitTicks: projectileLevel === state.level ? 0 : 2 },
+                nextMoveAt: deps.now + stepMs * (projectileLevel === state.level ? 1 : 3) / 2,
+            });
+            continue;
+        }
         const impact = resolveProjectileImpactOnSquare(
             projectile,
             projectileLevel,
@@ -387,6 +440,7 @@ export function runSpellProjectileTickRuntime(
                 deadChampions,
                 selectedChampionIndex,
                 activePoisonClouds,
+                sleeping,
                 lastCreatureAttackGameTick,
             },
             deps,
@@ -404,6 +458,7 @@ export function runSpellProjectileTickRuntime(
                 deadChampions,
                 selectedChampionIndex,
                 activePoisonClouds,
+                sleeping,
                 lastCreatureAttackGameTick,
             } = impact.nextState);
             continue;
@@ -426,7 +481,13 @@ export function runSpellProjectileTickRuntime(
             },
         );
         floorItems = continuation.floorItems;
-        if (continuation.keepProjectile) keepProjectiles.push(continuation.keepProjectile);
+        if (continuation.keepProjectile) {
+            // A shot already in flight must not get a fresh launch exemption
+            // when the player starts sleeping between two realtime updates.
+            keepProjectiles.push({
+                ...continuation.keepProjectile, flightStep: { crossesSquare: false, waitTicks: 0 },
+            });
+        }
     }
 
     if (activePoisonClouds.length > 0) {
@@ -488,6 +549,7 @@ export function runSpellProjectileTickRuntime(
         deadChampions,
         selectedChampionIndex,
         activePoisonClouds,
+        sleeping,
         lastCreatureAttackGameTick,
     };
 }

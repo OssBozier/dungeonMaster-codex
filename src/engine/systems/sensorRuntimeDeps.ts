@@ -528,7 +528,9 @@ export function createFrontWallInteractionDeps<
 >(
     params: FrontWallInteractionDepsLike<TState, TSensorState, TAppliedPatch>,
     wallItemSensorDeps: WallItemSensorDepsLike<TSensorState, TState>,
+    applyLockEffect: SensorEffectDeps<TSensorState>['computeSensorEffect'],
 ) {
+    const lockDeps = { ...wallItemSensorDeps, computeSensorEffect: applyLockEffect };
     return {
         buildSensorStateSnapshot: params.buildSensorStateSnapshot,
         isAltarWallFace: params.isAltarWallFace,
@@ -542,7 +544,7 @@ export function createFrontWallInteractionDeps<
             inventories: Record<number, FloorItem[]>,
             equipment: Record<number, ChampionEquipment>,
             selectedItem: SelectedItem,
-        ) => params.triggerLockSensors(level, wallX, wallY, face, ss, inventories, equipment, wallItemSensorDeps, selectedItem),
+        ) => params.triggerLockSensors(level, wallX, wallY, face, ss, inventories, equipment, lockDeps, selectedItem),
         triggerAnyObjectWallSensor: (
             level: number,
             wallX: number,
@@ -579,7 +581,7 @@ export function createFrontWallInteractionDeps<
 
 export function createStoreSensorRuntimeDepsBundle<
     TState extends WallSensorActivationStateLike<TPendingSensorEvent>,
-    TSensorState extends WallItemSensorStateLike,
+    TSensorState extends WallItemSensorStateLike & { pendingSensorEvents?: TPendingSensorEvent[] },
     TPendingSensorEvent extends PendingSensorEventLike,
     TAppliedPatch extends Record<string, unknown>,
 >(
@@ -683,6 +685,14 @@ export function createStoreSensorRuntimeDepsBundle<
 
     const buildWallItemSensorDeps = () => createWallItemSensorDeps<TSensorState, TState>(wallItemSensorDeps);
 
+    // SENSOR.C F275 consumes the key on click. F272 performs local effects immediately
+    // and sends remote effects to the timeline at game time + the sensor delay.
+    const applyLockEffect = (sensor: SensorObject, level: number, state: TSensorState): Partial<TSensorState> => {
+        if (sensor.isLocal || sensor.delay === 0) return params.computeSensorEffect(sensor, level, state);
+        const queued = params.queueOrComputeSensorEffect(sensor, level, state, state.pendingSensorEvents ?? []);
+        return { ...queued.sensorChanges, pendingSensorEvents: queued.pendingSensorEvents };
+    };
+
     const buildFrontWallInteractionDeps = () => createFrontWallInteractionDeps<TState, TSensorState, TAppliedPatch>(
         {
             buildSensorStateSnapshot: params.buildSensorStateSnapshot,
@@ -701,6 +711,7 @@ export function createStoreSensorRuntimeDepsBundle<
             buildAttackResultMessage: params.buildAttackResultMessage,
         },
         wallItemSensorDeps,
+        applyLockEffect,
     );
 
     return {

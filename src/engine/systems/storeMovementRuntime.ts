@@ -73,6 +73,8 @@ type OpenedPitEffectsResult = Pick<
     MovementRuntimeState,
     | 'level'
     | 'position'
+    | 'hydratedLevels'
+    | 'openDoors'
     | 'creatures'
     | 'floorItems'
     | 'championVitals'
@@ -108,6 +110,7 @@ type OpenedTeleporterEffectsResult = Pick<
     | 'level'
     | 'position'
     | 'direction'
+    | 'hydratedLevels'
     | 'creatures'
     | 'floorItems'
     | 'spellVisualEvents'
@@ -206,31 +209,39 @@ export function createStoreMovementRuntime<
     const applyImmediateTransportSquareEffects = (
         state: TState,
         basePatch: Partial<TState>,
-    ): Partial<TState> => params.applyFloorItemTeleporterEffects(
-        state,
-        applyImmediateTransportSquareEffectsSystem(
-            state,
-            basePatch,
-            {
-                applyOpenedPitEffects: (transportState, openedPitKeys) =>
-                    params.applyOpenedPitEffects(
-                        {
-                            ...transportState,
-                            hydratedLevels: state.hydratedLevels,
-                        },
-                        openedPitKeys,
-                    ),
-                applyOpenedTeleporterEffects: (transportState, openedTeleporterKeys) =>
-                    params.applyOpenedTeleporterEffects(
-                        {
-                            ...transportState,
-                            hydratedLevels: state.hydratedLevels,
-                        },
-                        openedTeleporterKeys,
-                    ),
+    ): Partial<TState> => {
+        // Keep loaded levels and their default doors together across a fall
+        // and any teleporter that opens in the same tick.
+        let hydratedLevels = basePatch.hydratedLevels ?? state.hydratedLevels;
+        let openDoors = basePatch.openDoors ?? state.openDoors;
+        const patch = applyImmediateTransportSquareEffectsSystem(state, basePatch, {
+            applyOpenedPitEffects: (transportState, openedPitKeys) => {
+                const pit = params.applyOpenedPitEffects({
+                    ...transportState,
+                    hydratedLevels,
+                    activeShields: basePatch.activeShields ?? transportState.activeShields,
+                    activePotionBoosts: basePatch.activePotionBoosts ?? transportState.activePotionBoosts,
+                    championCombat: basePatch.championCombat ?? transportState.championCombat,
+                }, openedPitKeys);
+                hydratedLevels = pit.hydratedLevels;
+                openDoors = pit.openDoors;
+                return pit;
             },
-        ) as unknown as Partial<TState>,
-    );
+            applyOpenedTeleporterEffects: (transportState, openedTeleporterKeys) => {
+                const teleporter = params.applyOpenedTeleporterEffects(
+                    { ...transportState, hydratedLevels, openDoors },
+                    openedTeleporterKeys,
+                );
+                hydratedLevels = teleporter.hydratedLevels;
+                openDoors = teleporter.openDoors;
+                return teleporter;
+            },
+        });
+        return params.applyFloorItemTeleporterEffects(
+            state,
+            patch === basePatch ? patch : { ...patch, hydratedLevels, openDoors },
+        );
+    };
 
     const resolvePartyStepTransport = (
         state: TState,

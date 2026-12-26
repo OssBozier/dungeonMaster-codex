@@ -3,6 +3,7 @@ import type { ChampionEquipment, FloorItem } from '../../types/game';
 import type { EquipSlotKey } from '../../types/items';
 import type { Projectile } from '../runtimeTypes';
 import { canPartyInteractWithFloorItem } from './floorItemState';
+import { buildThrowCostPatch, type ThrowerState } from './dragThrow';
 
 type PendingSensorChangeResult<TPatch> = {
     sensorChanges: TPatch;
@@ -99,7 +100,7 @@ type MoveFloorItemRuntimeDeps<TState extends MoveFloorItemRuntimeState, TPatch e
     applyImmediateTransportSquareEffects?: (state: TState, basePatch: TPatch) => TPatch;
 };
 
-type ThrowFloorItemRuntimeState = MoveFloorItemRuntimeState & {
+type ThrowFloorItemRuntimeState = MoveFloorItemRuntimeState & ThrowerState & {
     direction: 'NORTH' | 'EAST' | 'SOUTH' | 'WEST';
     projectiles: Projectile[];
 };
@@ -392,13 +393,16 @@ export function buildThrowFloorItemRuntimePatch<
         'leave',
     );
 
-    const projectile = deps.buildProjectile(state, championId, champion, item);
+    const costs = buildThrowCostPatch(state, champion, item);
+    const xp = deps.buildThrowXpPatch?.({ ...state, ...costs }, championId);
+    const projectile = deps.buildProjectile({ ...state, ...xp, championVitals: state.championVitals }, championId, champion, item);
     return {
         ...leave.sensorChanges,
         floorItems: withoutSourceItem,
         projectiles: [...state.projectiles, projectile],
         pendingSensorEvents: leave.pendingSensorEvents,
         ...clearActiveFloorDragForItem(state, itemId),
-        ...(deps.buildThrowXpPatch?.(state, championId) ?? {}),
+        ...costs,
+        ...xp,
     } as TSensorPatch & TXpPatch;
 }

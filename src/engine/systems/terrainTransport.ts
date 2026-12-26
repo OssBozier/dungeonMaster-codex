@@ -7,7 +7,6 @@ import type {
 import { CREATURE_TYPES } from '../../data/creatures';
 import { getGameMap } from '../../data/mapLoader';
 import type { Direction } from '../runtimeTypes';
-import { isDisabledTeleporterKey } from './disabledTeleporters';
 
 const DIRECTIONS: Direction[] = ['NORTH', 'EAST', 'SOUTH', 'WEST'];
 const CARDINAL_TO_DIRECTION: Record<CardinalDir, Direction> = {
@@ -173,7 +172,7 @@ export function resolveProjectileTeleporterTransport(
         if (tile?.type !== 'Teleporter') break;
         const teleporter = getTeleporter(tile);
         const teleporterKey = `${nextLevel},${nextY},${nextX}`;
-        if (!teleporter || isDisabledTeleporterKey(teleporterKey) || !state.openTeleporters.has(teleporterKey)) break;
+        if (!teleporter || !state.openTeleporters.has(teleporterKey)) break;
         if (!teleporterAllowsTransport(
             nextLevel,
             nextX,
@@ -238,7 +237,7 @@ export function resolveCreatureTeleporterTransport(
         if (tile?.type !== 'Teleporter') break;
         const teleporter = getTeleporter(tile);
         const teleporterKey = `${nextLevel},${nextY},${nextX}`;
-        if (!teleporter || isDisabledTeleporterKey(teleporterKey) || !state.openTeleporters.has(teleporterKey)) break;
+        if (!teleporter || !state.openTeleporters.has(teleporterKey)) break;
         if (!teleporterAllowsTransport(
             nextLevel,
             nextX,

@@ -1,4 +1,8 @@
+import { isDungeonMapDataPreloaded } from '../../data/dungeonData';
 import { runMonsterTickRuntime } from './monsterTickRuntime';
+import { advanceMonsterTimers } from './monsterTurnState';
+import { MONSTER_TICK_SECONDS } from './originalMonsterTiming';
+import { advanceDistantGroups } from './sleepDistantGroups';
 import { buildStoreAttackFrontRuntimePatch } from './storeAttackFrontRuntime';
 import {
     buildStoreCastSpellRuntimeResult,
@@ -18,9 +22,25 @@ type TickSpellsDeps = Parameters<typeof buildStoreTickSpellsRuntimePatch>[2];
 
 type MonsterTickState = Parameters<typeof createStoreMonsterTickRuntimeState>[0] & {
     optionsModalOpen: boolean;
+    hydratedLevels?: ReadonlySet<number>;
     party: unknown[];
 };
 type MonsterTickDeps = Parameters<typeof runMonsterTickRuntime>[2];
+
+// ST 1.2 GROUP1 F209 postpones each event that actually comes due while
+// frozen by four ticks. Events further in the future keep their due time.
+function rescheduleFrozenEvents(state: MonsterTickState, delta: number, deps: MonsterTickDeps) {
+    for (const creature of state.creatures) {
+        if (!creature.alive || creature.mapIndex !== state.level) continue;
+        const def = deps.getCreatureDef(creature.typeId);
+        if (!def || def.archenemy) continue;
+        const timers = advanceMonsterTimers(deps.getCreatureTimers(creature.id), def, delta, deps);
+        deps.setCreatureTimers(creature.id, {
+            mt: timers.mt || 4 * MONSTER_TICK_SECONDS,
+            at: timers.at || 4 * MONSTER_TICK_SECONDS,
+        });
+    }
+}
 
 export function createStoreAttackFrontAction<TState extends AttackFrontState>(
     deps: AttackFrontDeps,
@@ -77,10 +97,34 @@ export function createStoreMonsterTickAction<TState extends MonsterTickState>(
     ): Partial<TState> | null => {
         if (state.optionsModalOpen) return null;
         if (state.party.length === 0) return null;
-        return runMonsterTickRuntime(
-            createStoreMonsterTickRuntimeState(state),
-            delta,
-            createRuntimeDeps(state),
-        ) as Partial<TState> | null;
+        const runtime = createStoreMonsterTickRuntimeState(state);
+        const deps = createRuntimeDeps(state);
+        if (!state.sleeping) return runMonsterTickRuntime(runtime, delta, deps) as Partial<TState> | null;
+        if (state.freezeLifeRemainingTicks > 0) rescheduleFrozenEvents(state, delta, deps);
+
+        // GROUP2 F230 wakes a living target before testing dexterity or
+        // luck. Launching a missile and stealing both bypass this call.
+        let wokeParty = false;
+        let awakeResolve: MonsterTickDeps['resolveMonsterAttackAgainstChampion'] | undefined;
+        const patch = runMonsterTickRuntime(runtime, delta, {
+            ...deps,
+            resolveMonsterAttackAgainstChampion: (attack) => {
+                if (attack.attackMode === 'melee') wokeParty = true;
+                if (!wokeParty) return deps.resolveMonsterAttackAgainstChampion(attack);
+                awakeResolve ??= createRuntimeDeps({ ...state, sleeping: false }).resolveMonsterAttackAgainstChampion;
+                return awakeResolve({ ...attack, partySleeping: false });
+            },
+        }) as Partial<TState> | null;
+        const localCreatures = patch?.creatures ?? runtime.creatures;
+        const creatures = advanceDistantGroups({ ...runtime, creatures: localCreatures }, {
+            ...deps,
+            isLevelLoaded: (level) => !!state.hydratedLevels?.has(level) && isDungeonMapDataPreloaded(level),
+        });
+        if (!wokeParty && creatures === localCreatures) return patch;
+        return {
+            ...patch,
+            ...(wokeParty ? { sleeping: false } : {}),
+            ...(creatures !== localCreatures ? { creatures } : {}),
+        } as Partial<TState>;
     };
 }

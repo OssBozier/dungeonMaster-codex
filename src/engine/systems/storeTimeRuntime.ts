@@ -55,6 +55,7 @@ type EndgameDeps = {
 
 type SleepState = {
     sleeping: boolean;
+    movementCooldown: number;
     pendingSensorEvents: unknown[];
     pendingGeneratorSpawns: unknown[];
     party: Champion[];
@@ -84,7 +85,7 @@ type SleepDeps<TState extends SleepState> = {
         state: TState,
     ) => { sensorChanges: Partial<TState>; pendingGeneratorSpawns: TState['pendingGeneratorSpawns'] };
     applyCombatTick: (state: TState, delta: number, now: number) => Partial<TState> | null;
-    isPartyRested: (state: TState) => boolean;
+    isPartyRested?: (state: TState) => boolean;
 };
 
 export function buildStoreRegenTickPatch<TState extends RegenState>(
@@ -126,7 +127,6 @@ export function buildStoreSleepFramePatch<TState extends SleepState>(
             processPendingSensorEvents: deps.processPendingSensorEvents,
             processPendingGeneratorSpawns: deps.processPendingGeneratorSpawns,
             applyCombatTick: deps.applyCombatTick,
-            isPartyRested: deps.isPartyRested,
         },
     ) as Partial<TState> | null;
 }

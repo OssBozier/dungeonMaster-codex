@@ -13,7 +13,7 @@ import type {
 } from '../runtimeTypes';
 import { resolveAttackFrontContext } from './attackFrontContext';
 import type { CreatureTimers } from './creatureControlActions';
-import { buildFuseActionPatch } from './fuseAction';
+import { buildFuseActionPatch, hasCompleteFirestaff } from './fuseAction';
 import {
     FLUXCAGE_DURATION_MS,
     getFrontFluxcageTile,
@@ -52,6 +52,7 @@ type UtilityAttackState<TDamageEvent, TSpellVisualEvent> = {
     championVitals: Record<number, ChampionVitals>;
     championId: number;
     championHealth: number;
+    warCryInfluenceLevel?: number;
     freezeLifeRemainingTicks: number;
     seeThroughWallsUntil: number;
     spellLights: SpellLight[];
@@ -241,6 +242,7 @@ export function buildSupportedUtilityAttackPatch<
                     now: state.now,
                     frontCreatures: front,
                     target,
+                    warCryInfluenceLevel: state.warCryInfluenceLevel,
                     rightHandTypeId: state.rightHandTypeId,
                     targetTimers: target ? deps.getTargetTimers(target.id) : undefined,
                 },
@@ -262,6 +264,11 @@ export function buildSupportedUtilityAttackPatch<
             return result;
         }
         case 'Fluxcage': {
+            const { x, y } = getFrontFluxcageTile(state.position, state.direction);
+            // The cage remains on its cast square even if Chaos escapes.
+            const cages = upsertActiveFluxcage(
+                activeFluxcages, state.level, x, y, state.now + deps.quantizeDurationMs(FLUXCAGE_DURATION_MS),
+            );
             if (target?.typeId === 23) {
                 const escape = resolveLordChaosFluxcageEscape(
                     target,
@@ -297,6 +304,7 @@ export function buildSupportedUtilityAttackPatch<
                         patch: {
                             ...basePatch,
                             creatures,
+                            activeFluxcages: cages,
                             spellVisualEvents: [
                                 ...state.spellVisualEvents,
                                 ...deps.buildFluxcageCastEvents(state.level, target.x, target.y),
@@ -307,7 +315,6 @@ export function buildSupportedUtilityAttackPatch<
             }
 
             if (!target) {
-                const { x, y } = getFrontFluxcageTile(state.position, state.direction);
                 if (!isFluxcagePlaceableTile(
                     state.level,
                     x,
@@ -328,13 +335,7 @@ export function buildSupportedUtilityAttackPatch<
                 return {
                     patch: {
                         ...basePatch,
-                        activeFluxcages: upsertActiveFluxcage(
-                            activeFluxcages,
-                            state.level,
-                            x,
-                            y,
-                            state.now + deps.quantizeDurationMs(FLUXCAGE_DURATION_MS),
-                        ),
+                        activeFluxcages: cages,
                         spellVisualEvents: [
                             ...state.spellVisualEvents,
                             ...deps.buildFluxcageCastEvents(state.level, x, y),
@@ -369,6 +370,7 @@ export function buildSupportedUtilityAttackPatch<
                 patch: result.controlUpdate && target
                     ? {
                         ...result.patch,
+                        activeFluxcages: cages,
                         spellVisualEvents: [
                             ...state.spellVisualEvents,
                             ...deps.buildFluxcageCastEvents(state.level, target.x, target.y),
@@ -390,8 +392,8 @@ export function buildSupportedUtilityAttackPatch<
             return { patch: climbDown.patch ?? basePatch };
         }
         case 'Fuse': {
-            const hasCreatureFluxcage = target ? deps.getFluxcageExpiresAt(target.id) > state.now : false;
-            if (target?.typeId === 23 && deps.getFluxcageExpiresAt(target.id) > state.now) {
+            let trapped = false;
+            if (target?.typeId === 23 && hasCompleteFirestaff(state.rightHand, state.rightHandWeaponName)) {
                 const escape = resolveLordChaosFluxcageEscape(
                     target,
                     state.creatures,
@@ -431,34 +433,12 @@ export function buildSupportedUtilityAttackPatch<
                         } as TPatch,
                     };
                 }
-            }
-
-            const trappedByFluxcageTiles = target?.typeId === 23
-                && !hasCreatureFluxcage
-                && Boolean(resolveLordChaosFluxcageEscape(
-                    target,
-                    state.creatures,
-                    state.position,
-                    state.openDoors,
-                    state.openPits,
-                    state.openWalls,
-                    {
-                        getMapTile: deps.getMapTile,
-                        canCreatureShareTile: deps.canCreatureShareTile,
-                    },
-                ))
-                && !resolveLordChaosFluxcageEscape(
-                    target,
-                    state.creatures,
-                    state.position,
-                    state.openDoors,
-                    state.openPits,
-                    state.openWalls,
-                    {
-                        getMapTile: deps.getMapTile,
-                        canCreatureShareTile: canCreatureShareTileWithFluxcages,
-                    },
+                // Movement excludes the party's square. Fusion does not. The
+                // ST accepts the trap only when that last exit is caged too.
+                trapped = hasActiveFluxcageAt(
+                    activeFluxcages, state.level, state.position[1], state.position[0], state.now,
                 );
+            }
 
             const result = buildFuseActionPatch(
                 {
@@ -468,7 +448,7 @@ export function buildSupportedUtilityAttackPatch<
                     rightHand: state.rightHand,
                     rightHandWeaponName: state.rightHandWeaponName,
                     fluxcageExpiresAt: target ? deps.getFluxcageExpiresAt(target.id) : 0,
-                    lordChaosTrapped: Boolean(hasCreatureFluxcage || trappedByFluxcageTiles),
+                    lordChaosTrapped: trapped,
                     creatures: state.creatures,
                     floorItems: state.floorItems,
                     damageEvents: state.damageEvents,

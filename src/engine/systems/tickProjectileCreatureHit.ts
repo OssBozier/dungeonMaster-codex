@@ -52,21 +52,12 @@ type TickProjectileCreatureHitDeps = {
         amount: number,
         creatureId?: string,
     ) => DamageEvent;
-    buildLingeringPoisonCloud: (
-        level: number,
-        x: number,
-        y: number,
-        initialAttack: number,
-        nextPulseGameTick: number,
-        visualScale: number,
-        sourceName?: string,
-    ) => ActivePoisonCloud | null;
     buildActivePoisonCloud: (
         level: number,
         x: number,
         y: number,
         attack: number,
-        currentGameTick: number,
+        nextPulseGameTick: number,
         visualScale: number,
         sourceName?: string,
     ) => ActivePoisonCloud;
@@ -119,7 +110,9 @@ export function applyProjectileCreatureHit(
         };
     }
 
-    const sourceBackedImpact = deps.rollSourceBackedImpact(projectile);
+    const sourceBackedImpact = projectile.effect === 'poison_cloud'
+        ? { damage: 0, poisonStrength: 0 }
+        : deps.rollSourceBackedImpact(projectile);
     const poisonDamage = sourceBackedImpact?.poisonStrength
         ? deps.getCreaturePoisonAdjustedAttack(hit.typeId, sourceBackedImpact.poisonStrength)
         : 0;
@@ -189,36 +182,18 @@ export function applyProjectileCreatureHit(
             if (
                 explosionEffect === 'fireball' ||
                 explosionEffect === 'lightning' ||
-                explosionEffect === 'poison_cloud' ||
                 explosionEffect === 'disrupt_nonmaterial'
             ) {
                 const rawExplosionDamage = deps.rollExplosionBurstAttack(
                     explosionEffect,
                     projectile.explosionAttack,
                 );
-                const adjustedExplosionDamage = explosionEffect === 'poison_cloud'
-                    ? deps.getCreaturePoisonAdjustedAttack(hit.typeId, rawExplosionDamage)
-                    : explosionEffect === 'fireball' || explosionEffect === 'lightning'
-                        ? deps.getCreatureFireAdjustedExplosionAttack(hit.typeId, rawExplosionDamage)
-                        : rawExplosionDamage;
+                const adjustedExplosionDamage = explosionEffect === 'fireball' || explosionEffect === 'lightning'
+                    ? deps.getCreatureFireAdjustedExplosionAttack(hit.typeId, rawExplosionDamage)
+                    : rawExplosionDamage;
                 const appliedExplosionDamage = Math.max(0, Math.min(newHP, adjustedExplosionDamage));
                 newHP = Math.max(0, newHP - appliedExplosionDamage);
                 totalDamage += appliedExplosionDamage;
-                if (explosionEffect === 'poison_cloud') {
-                    const lingeringCloud = deps.buildLingeringPoisonCloud(
-                        projectileLevel,
-                        x,
-                        y,
-                        projectile.explosionAttack,
-                        currentGameTick + 1,
-                        deps.getThrownExplosionVisualScale(projectile.explosionAttack),
-                        projectile.sourceName,
-                    );
-                    if (lingeringCloud) {
-                        if (activePoisonClouds === state.activePoisonClouds) activePoisonClouds = [...activePoisonClouds];
-                        activePoisonClouds.push(lingeringCloud);
-                    }
-                }
             }
         }
         const killed = newHP <= 0;
@@ -278,16 +253,19 @@ export function applyProjectileCreatureHit(
         ];
     }
 
-    if (projectile.effect === 'poison_cloud') {
+    if (creatureImpactEffect === 'poison_cloud') {
+        const attack = projectile.effect === 'physical' ? projectile.explosionAttack : projectile.remainingRange;
         if (activePoisonClouds === state.activePoisonClouds) activePoisonClouds = [...activePoisonClouds];
         activePoisonClouds.push(
             deps.buildActivePoisonCloud(
                 projectileLevel,
                 x,
                 y,
-                Math.max(1, projectile.remainingAttack ?? 0),
-                currentGameTick,
-                (projectile.visualScale ?? 1) * 1.08,
+                Math.max(1, attack ?? 0),
+                currentGameTick + 1,
+                projectile.effect === 'physical'
+                    ? deps.getThrownExplosionVisualScale(projectile.explosionAttack)
+                    : (projectile.visualScale ?? 1) * 1.08,
                 projectile.sourceName,
             ),
         );

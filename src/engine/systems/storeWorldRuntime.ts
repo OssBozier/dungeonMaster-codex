@@ -71,6 +71,7 @@ const ITEM_CATEGORIES = new Set<FloorItem['category']>([
 ]);
 
 const MAX_CONTAINER_ITEMS = 8;
+const CLOCKWISE_CELLS = ['frontLeft', 'frontRight', 'backRight', 'backLeft'] as const;
 
 function getOriginalGeneratorEffectiveHealthMultiplier(
     level: number,
@@ -116,6 +117,7 @@ export function createStoreWorldRuntime<TSensorState extends SensorStateLike>(
             text?: string;
             contents?: FloorItemObject[];
             charges?: number;
+            waterskinStateIndex?: number;
         };
         const rawText = rawObj.text ?? rawObj.name;
         const parsedCharges = params.parseItemCharges(rawText);
@@ -147,6 +149,8 @@ export function createStoreWorldRuntime<TSensorState extends SensorStateLike>(
             actionCharges: initialActionCharges,
             actionMaxCharges: initialActionMaxCharges,
             potionPower: obj.category === 'Potion' ? rawObj.power : undefined,
+            ...(obj.category === 'Misc' && obj.type === 1 && rawObj.waterskinStateIndex !== undefined
+                ? { waterCharges: rawObj.waterskinStateIndex } : {}),
         });
 
         if (obj.category !== 'Container') return runtimeItem;
@@ -199,6 +203,7 @@ export function createStoreWorldRuntime<TSensorState extends SensorStateLike>(
                     type: item.typeId,
                     name: item.rawName,
                     power: item.potionPower,
+                    charges: item.charges,
                 } as FloorItemObject,
                 `${creatureId}_carried_${index}_${item.category}_${item.typeId}`,
             )),
@@ -244,7 +249,9 @@ export function createStoreWorldRuntime<TSensorState extends SensorStateLike>(
                             y: tile.y,
                             currentHP,
                             alive: true,
-                            cell: 'center',
+                            // The ST stores two bits per member, low pair first.
+                            cell: obj.positions === undefined || obj.positions === 0xff
+                                ? 'center' : CLOCKWISE_CELLS[(obj.positions >> (2 * ordinal)) & 3],
                             carriedItems,
                         });
                     });

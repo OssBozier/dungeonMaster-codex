@@ -13,6 +13,17 @@ export const creatureFluxcageUntil = new Map<string, number>();
 export const creatureFrightenedUntil = new Map<string, number>();
 export const creatureLastSeenPartyPos = new Map<string, CreatureRememberedPartyPosition>();
 
+// These deadlines are wall-clock based. Move them with the rest of the
+// dungeon during sleep, leaving cosmetic attack animations in real time.
+export function ageCreatureEffects(advanceMs: number): void {
+    for (const deadlines of [creatureConfusedUntil, creatureFluxcageUntil, creatureFrightenedUntil]) {
+        for (const [id, until] of deadlines) deadlines.set(id, until - advanceMs);
+    }
+    for (const [id, seen] of creatureLastSeenPartyPos) {
+        creatureLastSeenPartyPos.set(id, { ...seen, expiresAt: seen.expiresAt - advanceMs });
+    }
+}
+
 export function subscribePlateActivated(fn: PlateListener) {
     plateListeners.add(fn);
     return () => plateListeners.delete(fn);

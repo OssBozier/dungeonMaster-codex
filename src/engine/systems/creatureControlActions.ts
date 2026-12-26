@@ -1,3 +1,5 @@
+import { FLUXCAGE_DURATION_MS } from './fluxcageTileState';
+
 export type CreatureControlAction = 'Confuse' | 'Fluxcage';
 
 export type CreatureTimers = {
@@ -31,7 +33,7 @@ export function resolveCreatureControlAction(
     }
 
     return {
-        expiresAt: now + deps.quantizeDurationMs(120_000),
+        expiresAt: now + deps.quantizeDurationMs(FLUXCAGE_DURATION_MS),
         nextTimers: timers
             ? {
                 mt: Math.max(timers.mt, 1.5),

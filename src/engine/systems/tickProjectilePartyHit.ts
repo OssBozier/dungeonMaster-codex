@@ -3,7 +3,6 @@ import type { ChampionEquipment, FloorItem } from '../../types/game';
 import type {
     ActivePoisonCloud,
     ActivePotionBoost,
-    ChampionCombat,
     ChampionVitals,
     DamageEvent,
     PartyShield,
@@ -43,6 +42,7 @@ type DirectIncomingResolution = {
 };
 
 type ProjectilePartyHitState = {
+    sleeping: boolean;
     level: number;
     position: [number, number];
     party: Champion[];
@@ -57,7 +57,6 @@ type ProjectilePartyHitState = {
     activePoisonClouds: ActivePoisonCloud[];
     activeShields: PartyShield[];
     activePotionBoosts: ActivePotionBoost[];
-    championCombat: Record<number, ChampionCombat>;
     lastCreatureAttackGameTick: number;
 };
 
@@ -65,6 +64,7 @@ type ProjectilePartyHitDeps = {
     resolveProjectileImpact: (projectile: Projectile) => ProjectilePartyImpact;
     resolveChampionIncomingAttack: (
         state: {
+            sleeping: boolean;
             championEquipment: Record<number, ChampionEquipment>;
             activePotionBoosts: ActivePotionBoost[];
             activeShields: PartyShield[];
@@ -117,33 +117,13 @@ type ProjectilePartyHitDeps = {
         now: number,
         sourceName?: string,
     ) => PartyWidePatch | null;
-    applyPartyWideIncomingAttack: (
-        state: {
-            level: number;
-            position: [number, number];
-            party: Champion[];
-            championInventories: Record<number, FloorItem[]>;
-            championEquipment: Record<number, ChampionEquipment>;
-            floorItems: FloorItem[];
-            deadChampions: Record<number, Champion>;
-            selectedChampionIndex: number;
-            damageEvents: DamageEvent[];
-            activeShields: PartyShield[];
-            activePotionBoosts: ActivePotionBoost[];
-            championCombat: Record<number, ChampionCombat>;
-        },
-        championVitals: Record<number, ChampionVitals>,
-        attack: number,
-        now: number,
-        sourceName?: string,
-    ) => PartyWidePatch | null;
     rollExplosionBurstAttack: (effect: 'fireball' | 'lightning' | 'poison_cloud', attack: number) => number;
     buildActivePoisonCloud: (
         level: number,
         x: number,
         y: number,
         attack: number,
-        currentGameTick: number,
+        nextPulseGameTick: number,
         visualScale: number,
         sourceName?: string,
     ) => ActivePoisonCloud;
@@ -153,6 +133,7 @@ type ProjectilePartyHitDeps = {
 };
 
 export type ProjectilePartyHitResult = {
+    sleeping: boolean;
     party: Champion[];
     championVitals: Record<number, ChampionVitals>;
     championInventories: Record<number, FloorItem[]>;
@@ -175,6 +156,7 @@ export function applyProjectilePartyHit(
     state: ProjectilePartyHitState,
     deps: ProjectilePartyHitDeps,
 ): ProjectilePartyHitResult {
+    let sleeping = state.sleeping;
     let party = state.party;
     let championVitals = state.championVitals;
     let championInventories = state.championInventories;
@@ -197,6 +179,7 @@ export function applyProjectilePartyHit(
             let nextTargetVitals = currentVitals;
             const resolved = deps.resolveChampionIncomingAttack(
                 {
+                    sleeping,
                     championEquipment,
                     activePotionBoosts: state.activePotionBoosts,
                     activeShields: state.activeShields,
@@ -207,6 +190,9 @@ export function applyProjectilePartyHit(
                 impact.attackType,
                 now,
             );
+            if (resolved.damage > 0 && impact.attackType !== 'Normal' && impact.attackType !== 'Unconditional') {
+                sleeping = false;
+            }
             if (resolved.nextVitals !== currentVitals) {
                 championVitals = {
                     ...championVitals,
@@ -282,7 +268,9 @@ export function applyProjectilePartyHit(
         }
     }
 
-    if (projectile.effect === 'fireball' || projectile.effect === 'lightning') {
+    const partyImpactEffect = projectile.effect === 'physical' ? projectile.explosionOnImpact : projectile.effect;
+    const explosionAttack = projectile.effect === 'physical' ? projectile.explosionAttack : projectile.remainingRange;
+    if (partyImpactEffect === 'fireball' || partyImpactEffect === 'lightning') {
         const splash = deps.applyPartySpellBacklashDamage(
             {
                 level: state.level,
@@ -298,14 +286,16 @@ export function applyProjectilePartyHit(
                 activePotionBoosts: state.activePotionBoosts,
             },
             championVitals,
-            projectile.effect,
-            deps.rollExplosionBurstAttack(projectile.effect, Math.max(1, Math.round(projectile.remainingRange ?? 0))),
+            partyImpactEffect,
+            deps.rollExplosionBurstAttack(partyImpactEffect, Math.max(1, Math.round(explosionAttack ?? 0))),
             now,
             projectile.sourceName,
         );
         if (splash) {
+            const after = splash.championVitals ?? championVitals;
+            if (sleeping && party.some(({ id }) => after[id]?.hp < championVitals[id]?.hp)) sleeping = false;
             party = splash.party ?? party;
-            championVitals = splash.championVitals ?? championVitals;
+            championVitals = after;
             championInventories = splash.championInventories ?? championInventories;
             championEquipment = splash.championEquipment ?? championEquipment;
             floorItems = splash.floorItems ?? floorItems;
@@ -313,52 +303,24 @@ export function applyProjectilePartyHit(
             selectedChampionIndex = splash.selectedChampionIndex ?? selectedChampionIndex;
             damageEvents = splash.damageEvents ?? damageEvents;
         }
-    } else if (projectile.effect === 'poison_cloud') {
-        const splash = deps.applyPartyWideIncomingAttack(
-            {
-                level: state.level,
-                position: state.position,
-                party,
-                championInventories,
-                championEquipment,
-                floorItems,
-                deadChampions,
-                selectedChampionIndex,
-                damageEvents,
-                activeShields: state.activeShields,
-                activePotionBoosts: state.activePotionBoosts,
-                championCombat: state.championCombat,
-            },
-            championVitals,
-            deps.rollExplosionBurstAttack('poison_cloud', Math.max(1, Math.round(projectile.remainingRange ?? 0))),
-            now,
-            projectile.sourceName,
-        );
-        if (splash) {
-            party = splash.party ?? party;
-            championVitals = splash.championVitals ?? championVitals;
-            championInventories = splash.championInventories ?? championInventories;
-            championEquipment = splash.championEquipment ?? championEquipment;
-            floorItems = splash.floorItems ?? floorItems;
-            deadChampions = splash.deadChampions ?? deadChampions;
-            selectedChampionIndex = splash.selectedChampionIndex ?? selectedChampionIndex;
-            damageEvents = splash.damageEvents ?? damageEvents;
-        }
+    } else if (partyImpactEffect === 'poison_cloud') {
+        // PROJEXPL.C schedules the first Normal attack one game tick after impact.
         if (activePoisonClouds === state.activePoisonClouds) activePoisonClouds = [...activePoisonClouds];
         activePoisonClouds.push(
             deps.buildActivePoisonCloud(
                 projectileLevel,
                 x,
                 y,
-                Math.max(1, projectile.remainingRange ?? 0),
-                currentGameTick,
-                (projectile.visualScale ?? 1) * 1.08,
+                Math.max(1, explosionAttack ?? 0),
+                currentGameTick + 1,
+                projectile.effect === 'physical'
+                    ? deps.getThrownExplosionVisualScale(projectile.explosionAttack)
+                    : (projectile.visualScale ?? 1) * 1.08,
                 projectile.sourceName,
             ),
         );
     }
 
-    const partyImpactEffect = projectile.effect === 'physical' ? projectile.explosionOnImpact : projectile.effect;
     if (partyImpactEffect) {
         spellVisualEvents = [
             ...spellVisualEvents,
@@ -393,6 +355,7 @@ export function applyProjectilePartyHit(
     }
 
     return {
+        sleeping,
         party,
         championVitals,
         championInventories,

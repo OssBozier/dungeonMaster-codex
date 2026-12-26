@@ -1,10 +1,12 @@
 import type { Champion } from '../../types/champion';
 import { APP_VERSION, CURRENT_SAVE_SCHEMA_VERSION } from '../../appInfo';
+import { savedOpenTeleporterKeys } from './disabledTeleporters';
 import {
     getDungeonBootstrapSync,
     type RawDungeonBootstrap,
 } from '../../data/dungeonData';
 import { getGameMap } from '../../data/mapLoader';
+import { WATERSKIN_CAPACITY } from '../../data/waterContainers';
 import {
     normalizeChampionTemporaryXP,
     normalizeChampionXP,
@@ -44,7 +46,7 @@ import {
 } from './championState';
 import { getCreatureCellsForOccupancy, normalizeCreatureCells } from './creatureTileState';
 import { buildDefaultOpenDoorsForLevels } from './defaultOpenDoors';
-import { sanitizeOpenTeleporterKeys } from './disabledTeleporters';
+import { restoreOpenWalls } from './trickWallState';
 import { materializeGameStatsSnapshot, normalizeGameStats } from './gameStats';
 import { getCreatureTileCapacity } from './generatedCreatureGroups';
 
@@ -144,8 +146,8 @@ function normalizePersistedItem(item: FloorItem): FloorItem {
         when: (currentItem) =>
             (currentItem.category === 'Potion' && currentItem.typeId === 24)
             || (currentItem.category === 'Misc' && currentItem.typeId === 1),
-        clampTo: 4,
-        defaultCharges: item.category === 'Potion' ? 4 : 0,
+        clampTo: WATERSKIN_CAPACITY,
+        defaultCharges: item.category === 'Potion' ? WATERSKIN_CAPACITY : 0,
         resolveCategory: (charges) => charges > 0 ? 'Potion' : 'Misc',
         resolveTypeId: (charges) => charges > 0 ? 24 : 1,
     });
@@ -258,10 +260,6 @@ function buildDefaultOpenPits(): Set<string> {
     return new Set<string>(getDungeonBootstrap().defaultOpenPits ?? []);
 }
 
-function buildDefaultOpenTeleporters(): Set<string> {
-    return sanitizeOpenTeleporterKeys(getDungeonBootstrap().defaultOpenTeleporters ?? []);
-}
-
 function buildDefaultVisibleTexts(): Set<string> {
     return new Set<string>(getDungeonBootstrap().defaultVisibleTexts ?? []);
 }
@@ -305,6 +303,7 @@ function findPersistedSensorByIndex(level: number, sensorIndex: number): SensorO
 
 function reconcileTriggeredWorldStateFromFiredSensors(params: {
     firedSensors: Set<string>;
+    pendingSensorEvents: unknown[];
     openDoors: Set<string>;
     openPits: Set<string>;
     openTeleporters: Set<string>;
@@ -320,7 +319,17 @@ function reconcileTriggeredWorldStateFromFiredSensors(params: {
     let openWalls = params.openWalls;
     let visibleTexts = params.visibleTexts;
 
+    // A once-only lock is spent on click, before its target changes. Its
+    // saved timeline event must keep the remaining delay after a reload.
+    const pending = new Set<string>();
+    for (const event of params.pendingSensorEvents) {
+        if (event && typeof event === 'object' && 'level' in event && 'sensorIndex' in event
+            && typeof event.level === 'number' && typeof event.sensorIndex === 'number') {
+            pending.add(`${event.level}_${event.sensorIndex}`);
+        }
+    }
     for (const sensorKey of params.firedSensors) {
+        if (pending.has(sensorKey)) continue;
         const match = /^(\d+)_(\d+)$/.exec(sensorKey);
         if (!match) continue;
 
@@ -564,8 +573,9 @@ export function buildPersistedSaveData(
         openDoors: [...state.openDoors],
         brokenDoors: [...state.brokenDoors],
         openPits: [...state.openPits],
-        openTeleporters: [...sanitizeOpenTeleporterKeys(state.openTeleporters)],
+        openTeleporters: [...savedOpenTeleporterKeys(state.openTeleporters)],
         openWalls: [...state.openWalls],
+        openWallsIncludeDefaults: true,
         activeSensors: [...state.activeSensors],
         firedSensors: [...state.firedSensors],
         sensorRuntimeData: state.sensorRuntimeData,
@@ -696,10 +706,11 @@ export function hydratePersistedGameState(
     const firedSensors = new Set<string>(data.firedSensors);
     const reconciledWorldState = reconcileTriggeredWorldStateFromFiredSensors({
         firedSensors,
+        pendingSensorEvents: data.pendingSensorEvents ?? [],
         openDoors: new Set<string>(data.openDoors ?? [...buildDefaultOpenDoorsForLevels(hydratedLevels)]),
         openPits: new Set<string>(data.openPits ?? [...buildDefaultOpenPits()]),
-        openTeleporters: sanitizeOpenTeleporterKeys(data.openTeleporters ?? [...buildDefaultOpenTeleporters()]),
-        openWalls: new Set<string>(data.openWalls ?? []),
+        openTeleporters: savedOpenTeleporterKeys(data.openTeleporters ?? getDungeonBootstrap().defaultOpenTeleporters),
+        openWalls: restoreOpenWalls(data.openWalls ?? [], data.openWallsIncludeDefaults === true),
         visibleTexts: new Set<string>(data.visibleTexts ?? [...buildDefaultVisibleTexts()]),
     });
 

@@ -190,7 +190,7 @@ export function runMonsterTickRuntime(
                 deltaSeconds,
                 nowMs,
                 level: state.level,
-                levelDifficulty: deps.getMap(state.level).difficulty * 2,
+                levelDifficulty: map.difficulty * 2,
                 partyPosition: state.position,
                 partyDirection: state.direction,
                 party,
@@ -289,15 +289,15 @@ export function runMonsterTickRuntime(
             deps.setCreatureFrightenedUntil(creature.id, turn.frightenedUntilMs);
         }
 
-        const currentCreature = creatures.find((candidate) => candidate.id === creature.id) ?? creature;
-
-        if (turn.notifyMove) {
-            deps.onCreatureMove(currentCreature, turn.movementSound);
-        }
-
-        if (turn.attackWindowExpiresAt) {
-            deps.onCreatureAttack(currentCreature, turn.attackWindowExpiresAt);
-            lastCreatureAttackGameTick = state.elapsedGameTimeTicks;
+        if (turn.notifyMove || turn.attackWindowExpiresAt) {
+            const currentCreature = creatures.find((candidate) => candidate.id === creature.id) ?? creature;
+            if (turn.notifyMove) {
+                deps.onCreatureMove(currentCreature, turn.movementSound);
+            }
+            if (turn.attackWindowExpiresAt) {
+                deps.onCreatureAttack(currentCreature, turn.attackWindowExpiresAt);
+                lastCreatureAttackGameTick = state.elapsedGameTimeTicks;
+            }
         }
 
         if (

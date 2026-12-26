@@ -3,7 +3,7 @@ import { doorBlocksThrownItems, doorBlocksThrownPhysicalItem } from '../../data/
 import { findSpell } from '../../data/runes';
 import { rollOriginalSpellProjectileImpact } from '../../data/spellRuntime';
 import type { CreatureInstance } from '../../types/game';
-import type { ActivePoisonCloud, Projectile, ProjectileEffect } from '../runtimeTypes';
+import type { Projectile, ProjectileEffect } from '../runtimeTypes';
 import { GRID_SIZE } from '../constants';
 import { PHYSICAL_PROJECTILE_STEP_MS, PROJECTILE_STEP_MS } from '../time';
 import { rollOriginalPhysicalProjectileBaseDamage } from './originalPhysicalProjectileImpact';
@@ -206,20 +206,6 @@ export function rollRuntimeSourceBackedProjectileImpact(
         : null;
 }
 
-export function buildLingeringPoisonCloudAfterImmediatePulse(
-    buildActivePoisonCloud: TickSpellsProjectileDeps['buildActivePoisonCloud'],
-    level: number,
-    x: number,
-    y: number,
-    initialAttack: number,
-    nextPulseGameTick: number,
-    visualScale = 1,
-    sourceName?: string,
-): ActivePoisonCloud | null {
-    if (initialAttack < 6) return null;
-    return buildActivePoisonCloud(level, x, y, initialAttack - 3, nextPulseGameTick, visualScale, sourceName);
-}
-
 function rollRandomProjectileDamage(projectile: Projectile): number {
     return projectile.damage[0]
         + Math.floor(Math.random() * (projectile.damage[1] - projectile.damage[0] + 1));
@@ -274,17 +260,6 @@ export function createTickSpellsProjectileDeps(
         normalizeCreatureCellsOnTile: deps.normalizeCreatureCellsOnTile,
         buildDeathDustEvent: deps.buildDeathDustEvent,
         buildCreatureDamageEvent: deps.buildCreatureDamageEvent,
-        buildLingeringPoisonCloud: (level, x, y, initialAttack, nextPulseGameTick, visualScale, sourceName) =>
-            buildLingeringPoisonCloudAfterImmediatePulse(
-                deps.buildActivePoisonCloud,
-                level,
-                x,
-                y,
-                initialAttack,
-                nextPulseGameTick,
-                visualScale,
-                sourceName,
-            ),
         rollPoisonCloudPulseAttack: (remainingAttack) =>
             rollOriginalExplosionBurstAttack('poison_cloud', remainingAttack, deps.randomInt),
         onDoorMotion: deps.onDoorMotion,

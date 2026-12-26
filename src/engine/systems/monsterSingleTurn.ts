@@ -220,6 +220,10 @@ export function resolveMonsterSingleTurn(
     const perception = turnState.perception;
     const runtimeState = turnState.runtimeState;
 
+    // The worm below the map 3 gate turns back instead of entering (6,8).
+    // The same approach succeeded in Hatari when the stair was a floor.
+    const monsterWalkable = (level: number, y: number, x: number) =>
+        deps.monsterWalkable(level, y, x) && deps.getTile(level, x, y)?.type !== 'Stairs';
     const movementTurn = resolveMonsterMovementTurn(
         {
             creature: args.creature,
@@ -241,7 +245,7 @@ export function resolveMonsterSingleTurn(
         },
         {
             randomInt: deps.randomInt,
-            monsterWalkable: deps.monsterWalkable,
+            monsterWalkable,
             canCreatureShareTile: deps.canCreatureShareTile,
             canArchenemyDoubleMove: deps.canArchenemyDoubleMove,
             nextMonsterMoveDelaySeconds: deps.nextMonsterMoveDelaySeconds,
@@ -476,7 +480,7 @@ export function resolveMonsterSingleTurn(
             getTile: deps.getTile,
             getTeleporter: deps.getTeleporter,
             resolveCreatureTeleporterTransport: deps.resolveCreatureTeleporterTransport,
-            monsterWalkable: deps.monsterWalkable,
+            monsterWalkable,
             canCreatureShareTile: deps.canCreatureShareTile,
             normalizeCreatureCellsOnTile: deps.normalizeCreatureCellsOnTile,
         },

@@ -3,6 +3,19 @@ import { getTranslations } from '../../i18n';
 
 const runtimeText = getTranslations().runtime;
 
+// Both staves can have the display name "THE FIRESTAFF". ST possession
+// plates check distinct icons (27 in the Hall and 28 near the Amalgam).
+function hasStaff(
+    icon: 27 | 28,
+    inventories: Record<number, FloorItem[]>,
+    equipment: Record<number, ChampionEquipment>,
+): boolean {
+    const type = icon === 27 ? 7 : 45;
+    const matches = (item: FloorItem | null | undefined) => item?.category === 'Weapon' && item.typeId === type;
+    return Object.values(inventories).some(bag => bag.some(matches)) ||
+        Object.values(equipment).some(slots => Object.values(slots).some(matches));
+}
+
 type PendingSensorEventLike = {
     level: number;
     sensorIndex: number;
@@ -165,6 +178,11 @@ export function triggerFloorSensors<
         if (source === 'item' && !isObjectOnlyFloorSensor && !isGenericWeightFloorSensor) continue;
         if (source === 'creature' && !isGenericWeightFloorSensor && !isCreatureOnlyFloorSensor) continue;
 
+        // The mummy plate on map 3 sends Set on release. Another group
+        // stepping on it does not undo the door or the four worm releases.
+        // Hold sensors, by contrast, send an action on both transitions.
+        if (mode === 'enter' && isCreatureOnlyFloorSensor && sensor.revert && sensor.action !== 'Hold') continue;
+
         // In the original SENSOR.C flow, floor "weight" sensors only trigger when a thing
         // is added to an otherwise empty square. If an item is already resting on the plate,
         // walking onto it must not fire the launcher again.
@@ -235,7 +253,9 @@ export function triggerFloorSensors<
             if (!shouldTrigger) continue;
         }
         if (deps.isPartyPossessionSensor(sensor)) {
-            const hasRequiredItem = deps.partyHasRequiredItem(deps.getRequiredSensorItemName(sensor), inventories, equipment);
+            const hasRequiredItem = sensor.data === 27 || sensor.data === 28
+                ? hasStaff(sensor.data, inventories, equipment)
+                : deps.partyHasRequiredItem(deps.getRequiredSensorItemName(sensor), inventories, equipment);
             const shouldTrigger = sensor.revert ? !hasRequiredItem : hasRequiredItem;
             if (!shouldTrigger) continue;
         }

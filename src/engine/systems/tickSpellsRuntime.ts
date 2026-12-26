@@ -18,6 +18,7 @@ import { buildTickSpellsPatch } from './tickSpellsFinalize';
 
 export type TickSpellsRuntimeState = {
     optionsModalOpen: boolean;
+    sleeping?: boolean;
     elapsedGameTimeTicks: number;
     spellLights: SpellLight[];
     projectiles: Projectile[];
@@ -67,6 +68,7 @@ export function buildTickSpellsRuntimePatch(
     const currentGameTick = state.elapsedGameTimeTicks;
     const projectileTick = runSpellProjectileTickRuntime(
         {
+            sleeping: state.sleeping ?? false,
             projectiles: state.projectiles,
             creatures: state.creatures,
             damageEvents: state.damageEvents,
@@ -91,7 +93,7 @@ export function buildTickSpellsRuntimePatch(
         deps.buildProjectileTickDeps(state, currentGameTick, now),
     );
 
-    return buildTickSpellsPatch(
+    const patch = buildTickSpellsPatch(
         {
             spellLights: state.spellLights,
             projectiles: state.projectiles,
@@ -119,5 +121,7 @@ export function buildTickSpellsRuntimePatch(
             footprintLifetimeMs: deps.footprintLifetimeMs,
             damageEventLifetimeMs: deps.damageEventLifetimeMs,
         },
-    ) ?? state;
+    );
+    if (state.sleeping && !projectileTick.sleeping) return { ...patch, sleeping: false };
+    return patch ?? state;
 }

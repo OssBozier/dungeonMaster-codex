@@ -85,13 +85,17 @@ type AlternateEndingStartCheck = {
     hallTeleporterOpen: boolean;
 };
 
+export function atAlternateEndingHall({ level, position }: Pick<AlternateEndingStartCheck, 'level' | 'position'>): boolean {
+    return level === 0 &&
+        position[0] === ALTERNATE_ENDING_HALL_TRIGGER_POSITION[0] &&
+        position[1] === ALTERNATE_ENDING_HALL_TRIGGER_POSITION[1];
+}
+
 export function shouldStartAlternateEndingHallSequence(args: AlternateEndingStartCheck): boolean {
     return (
         (args.phase === 'exploration' || args.phase === 'mirror_open') &&
         args.partySize > 0 &&
-        args.level === 0 &&
-        args.position[0] === ALTERNATE_ENDING_HALL_TRIGGER_POSITION[0] &&
-        args.position[1] === ALTERNATE_ENDING_HALL_TRIGGER_POSITION[1] &&
+        atAlternateEndingHall(args) &&
         args.hasIncompleteFirestaff &&
         !args.hasCompleteFirestaff
     );

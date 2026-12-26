@@ -32,23 +32,11 @@ export function createReincarnatedChampion(
     champion: Champion,
     randomInt: (max: number) => number,
 ): Champion {
-    const rules = ORIGINAL_MIRROR_RECRUITMENT_RULES.reincarnate;
-    const reduceReincarnatedStat = (value: number): number => {
-        const reduced = value - (value >> 3);
-        return Math.max(rules.reducedStatFloor, reduced);
-    };
-
+    // ReDMCSB CHAMPION.C F282 guards the pool and attribute penalties
+    // with C27_COMPILE_CSB20EN_CSB21EN. DM ST 1.2 only clears skills and rolls bonuses.
+    const { bonusStats, bonusRolls } = ORIGINAL_MIRROR_RECRUITMENT_RULES.reincarnate;
     const reincarnated: Champion = {
         ...champion,
-        strength: reduceReincarnatedStat(champion.strength),
-        dexterity: reduceReincarnatedStat(champion.dexterity),
-        wisdom: reduceReincarnatedStat(champion.wisdom),
-        vitality: reduceReincarnatedStat(champion.vitality),
-        antiMagic: reduceReincarnatedStat(champion.antiMagic),
-        antiFire: reduceReincarnatedStat(champion.antiFire),
-        health: Math.max(rules.poolHalving.healthMin, champion.health >> 1),
-        stamina: Math.max(rules.poolHalving.staminaMin, champion.stamina >> 1),
-        mana: Math.max(rules.poolHalving.manaMin, champion.mana >> 1),
         skills: {
             fighter: [0, 0, 0, 0],
             ninja: [0, 0, 0, 0],
@@ -57,10 +45,8 @@ export function createReincarnatedChampion(
         },
     };
 
-    const statisticKeys = [...rules.bonusStats];
-
-    for (let i = 0; i < rules.bonusRolls; i += 1) {
-        const statKey = statisticKeys[randomInt(statisticKeys.length)];
+    for (let i = 0; i < bonusRolls; i += 1) {
+        const statKey = bonusStats[randomInt(bonusStats.length)];
         if (!statKey) continue;
         reincarnated[statKey] += 1;
     }

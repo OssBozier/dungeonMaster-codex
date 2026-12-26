@@ -24,7 +24,7 @@ type TraversalDeps = {
         x: number,
         y: number,
         attack: number,
-        currentGameTick: number,
+        nextPulseGameTick: number,
         visualScale: number,
         sourceName?: string,
     ) => ActivePoisonCloud;
@@ -155,7 +155,7 @@ export function resolveProjectileTraversalStep(
         if (wallImpactEffect === 'poison_cloud') {
             const cloudAttack = projectile.effect === 'physical'
                 ? Math.max(1, projectile.explosionAttack ?? 0)
-                : Math.max(1, projectile.remainingAttack ?? deps.originalSpellProjectileAttack);
+                : Math.max(1, projectile.remainingRange ?? deps.originalSpellProjectileAttack);
             const cloudVisualScale = projectile.effect === 'physical'
                 ? deps.getThrownExplosionVisualScale(projectile.explosionAttack)
                 : (projectile.visualScale ?? 1) * 1.08;
@@ -166,7 +166,7 @@ export function resolveProjectileTraversalStep(
                     projectile.x,
                     projectile.y,
                     cloudAttack,
-                    currentGameTick,
+                    currentGameTick + 1,
                     cloudVisualScale,
                     projectile.sourceName,
                 ),
@@ -174,12 +174,14 @@ export function resolveProjectileTraversalStep(
         }
         if (projectile.effect === 'physical' && projectile.physicalItem && !projectile.explosionOnImpact) {
             if (floorItems === state.floorItems) floorItems = [...floorItems];
+            // Unlike a wall, a door occupies the middle of a walkable square.
+            // A blocked throw lands on the near side of that door square.
             floorItems.push(
                 buildProjectileDroppedItem(
                     projectile.physicalItem,
                     level,
-                    projectile.x,
-                    projectile.y,
+                    closedDoorBlocksProjectile ? x : projectile.x,
+                    closedDoorBlocksProjectile ? y : projectile.y,
                     projectile.direction,
                     deps.buildDroppedItem,
                 ),

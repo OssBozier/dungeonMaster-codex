@@ -14,6 +14,7 @@ import type {
 } from '../runtimeTypes';
 import { createInitialGameStats, type GameStats } from './gameStats';
 import type { MinimapSeenTileKind } from './minimapDiscovery';
+import { buildDefaultOpenWalls } from './trickWallState';
 
 export type StoreBootstrapDirection = 'NORTH' | 'EAST' | 'SOUTH' | 'WEST';
 export type StoreBootstrapGamePhase =
@@ -144,7 +145,7 @@ export function createStoreBootstrapRuntime(
         brokenDoors: createEmptyStringSet(),
         openPits: shouldHydrateWorld ? params.buildDefaultOpenPits() : createEmptyStringSet(),
         openTeleporters: shouldHydrateWorld ? params.buildDefaultOpenTeleporters() : createEmptyStringSet(),
-        openWalls: createEmptyStringSet(),
+        openWalls: shouldHydrateWorld ? buildDefaultOpenWalls() : createEmptyStringSet(),
         activeSensors: createEmptyStringSet(),
         firedSensors: createEmptyStringSet(),
         sensorRuntimeData: {},

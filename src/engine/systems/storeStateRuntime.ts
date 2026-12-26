@@ -102,10 +102,9 @@ export function buildKillCreaturePatch<TState extends KillCreatureStateLike>(
 export function buildPruneDeadCreaturesPatch<TState extends KillCreatureStateLike>(
     state: TState,
 ): Pick<TState, 'creatures'> | null {
-    const livingCreatures = state.creatures.filter((creature) => creature.alive);
-    return livingCreatures.length === state.creatures.length
-        ? null
-        : { creatures: livingCreatures };
+    // The normal frame has no deaths. Avoid allocating a copy of the whole list.
+    if (state.creatures.every((creature) => creature.alive)) return null;
+    return { creatures: state.creatures.filter((creature) => creature.alive) };
 }
 
 export function buildStoreKillChampionPatch<

@@ -56,14 +56,15 @@ export type FuseActionResult<TPatch> = {
     clearCreatureControlStatuses?: boolean;
 };
 
-function hasCompleteFirestaff(
+export function hasCompleteFirestaff(
     rightHand: FuseRightHand,
     rightHandWeaponName: string,
 ): boolean {
     if (!rightHand) return false;
     if (rightHand.typeId === 45) return true;
+    if (rightHand.typeId === 7) return false;
     return /firestaff/.test(rightHandWeaponName.toLowerCase())
-        && /complete|final/i.test((rightHand.rawName ?? '').toLowerCase());
+        && /\b(complete|final)\b/i.test(rightHand.rawName ?? '');
 }
 
 export function buildFuseActionPatch<

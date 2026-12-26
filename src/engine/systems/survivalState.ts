@@ -123,7 +123,9 @@ export function advanceSurvivalTimeState(
         }
         const timeCriteria = deps.computeOriginalTimeCriteria(elapsedGameTimeTicks);
         const timeSinceLastPartyMove = elapsedGameTimeTicks - state.lastPartyMoveGameTick;
-        const applySurvivalTick = (elapsedGameTimeTicks - lastSurvivalEffectGameTick) >= survivalIntervalTicks;
+        // Changing sleep state changes the period, never the clock origin.
+        // An offset here can also prevent the stat relaxation mask from ever matching.
+        const applySurvivalTick = elapsedGameTimeTicks % survivalIntervalTicks === 0;
         if (applySurvivalTick) {
             lastSurvivalEffectGameTick = elapsedGameTimeTicks;
         }

@@ -48,17 +48,32 @@ export type MonsterTurnState = {
     memoryUpdate: MonsterMemoryUpdate;
 };
 
+function remainingTime(timer: number, delta: number): number {
+    // Repeated 1/6-second steps may leave a tiny positive remainder.
+    const remaining = timer - delta;
+    return remaining > 1e-9 ? remaining : 0;
+}
+
+export function advanceMonsterTimers(
+    current: MonsterTimers | undefined,
+    def: CreatureDef,
+    delta: number,
+    deps: Pick<MonsterTurnStateDeps, 'randomFraction' | 'nextMonsterMoveDelaySeconds' | 'nextMonsterAttackDelaySeconds'>,
+): MonsterTimers {
+    const timers = current ?? {
+        mt: deps.randomFraction() * deps.nextMonsterMoveDelaySeconds(def.moveSpd),
+        at: deps.randomFraction() * deps.nextMonsterAttackDelaySeconds(def.atkSpd),
+    };
+    return { mt: remainingTime(timers.mt, delta), at: remainingTime(timers.at, delta) };
+}
+
 export function resolveMonsterTurnState(
     args: MonsterTurnStateArgs,
     deps: MonsterTurnStateDeps,
 ): MonsterTurnState {
-    const timers = args.currentTimers ?? {
-        mt: deps.randomFraction() * deps.nextMonsterMoveDelaySeconds(args.creatureDef.moveSpd),
-        at: deps.randomFraction() * deps.nextMonsterAttackDelaySeconds(args.creatureDef.atkSpd),
-    };
-    const moveTimer = Math.max(0, timers.mt - args.deltaSeconds);
-    const attackTimer = Math.max(0, timers.at - args.deltaSeconds);
-
+    const { mt: moveTimer, at: attackTimer } = advanceMonsterTimers(
+        args.currentTimers, args.creatureDef, args.deltaSeconds, deps,
+    );
     const perception = resolveCreaturePerceptionState(
         {
             creaturePosition: [args.creature.x, args.creature.y],

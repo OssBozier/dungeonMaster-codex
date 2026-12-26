@@ -3,6 +3,7 @@ import { compareCreatureCells } from './frontCreatureState';
 
 type CreatureTileLike = {
     id: string;
+    groupId?: string;
     alive: boolean;
     mapIndex: number;
     x: number;
@@ -43,15 +44,25 @@ export function normalizeCreatureCellsOnTile<TCreature extends CreatureTileLike>
         .filter(({ creature }) => creature.alive && creature.mapIndex === level && creature.x === x && creature.y === y);
     if (tileEntries.length <= 0) return creatures as TCreature[];
 
+    // The original dungeon can start a group in any corners, including the
+    // back row. Packing every group to the front changes who a missile hits.
+    const capacity = getTileCapacityForCreatures(tileEntries.map(({ creature }) => creature), getCreatureTileCapacity);
+    const groupId = tileEntries[0].creature.groupId;
+    if (groupId?.startsWith('init_') && tileEntries.length > 1 && tileEntries.length <= capacity &&
+        tileEntries.every(({ creature }) => creature.groupId === groupId)) {
+        const occupied = new Set(tileEntries.map(({ creature }) => creature.cell));
+        if (occupied.size === tileEntries.length && [...occupied].every(cell =>
+            cell === 'frontLeft' || cell === 'frontRight' || cell === 'backLeft' || cell === 'backRight')) {
+            return creatures as TCreature[];
+        }
+    }
+
     const ordered = [...tileEntries].sort((a, b) => {
         const cellDelta = compareCreatureCells(a.creature.cell, b.creature.cell);
         if (cellDelta !== 0) return cellDelta;
         return a.creature.id.localeCompare(b.creature.id);
     });
-    const nextCells = getCreatureCellsForOccupancy(
-        ordered.length,
-        getTileCapacityForCreatures(ordered.map(({ creature }) => creature), getCreatureTileCapacity),
-    );
+    const nextCells = getCreatureCellsForOccupancy(ordered.length, capacity);
 
     let nextCreatures = creatures as TCreature[];
     ordered.forEach(({ creature, index }, orderIndex) => {

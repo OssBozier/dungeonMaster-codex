@@ -20,6 +20,8 @@ export const LOW_WATER_THRESHOLD = 1024;
 export const CRITICAL_WATER_THRESHOLD = 512;
 
 const MIN_FOOD_WATER = -1024;
+// Local rule for potion boosts only. Luck has its own limit.
+const MAX_POTION_STAT = 250;
 const EMPTY_WOUNDS: ChampionVitals['wounds'] = {
     head: false,
     torso: false,
@@ -91,7 +93,7 @@ export function adjustOriginalStatisticCurrentValue(
         }
         adjustedDelta += 1;
     }
-    return Math.min(170, currentValue + adjustedDelta);
+    return Math.min(MAX_POTION_STAT, currentValue + adjustedDelta);
 }
 
 export function getChampionStatRelaxTargets(

@@ -431,7 +431,10 @@ export function queueOrComputeSensorEffect<TSensorState, TPendingSensorEvent ext
     if (sensor.delay > 0) {
         const sensorKey = deps.getSensorStateKey(level, sensor.index);
         const firedSensors = deps.getFiredSensors(ss);
-        const nextFired = sensor.onceOnly && !firedSensors.has(sensorKey)
+        // A delayed one-shot is spent when queued. Only dispatching that
+        // original event is allowed to bypass the fired-sensor check.
+        if (sensor.onceOnly && firedSensors.has(sensorKey)) return { sensorChanges: {}, pendingSensorEvents };
+        const nextFired = sensor.onceOnly
             ? new Set([...firedSensors, sensorKey])
             : firedSensors;
         const alreadyQueued = pendingSensorEvents.some((event) =>

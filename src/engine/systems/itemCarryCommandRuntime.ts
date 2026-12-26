@@ -2,8 +2,9 @@ import type { Champion } from '../../types/champion';
 import type { ChampionEquipment, FloorItem } from '../../types/game';
 import type { EquipSlotKey } from '../../types/items';
 import type { Projectile } from '../runtimeTypes';
+import { buildThrowCostPatch, type ThrowerState } from './dragThrow';
 
-type ThrowCarriedItemRuntimeState = {
+type ThrowCarriedItemRuntimeState = ThrowerState & {
     party: Champion[];
     championInventories: Record<number, FloorItem[]>;
     championEquipment: Record<number, ChampionEquipment>;
@@ -77,13 +78,17 @@ export function buildThrowCarriedItemRuntimePatch<
     const carriedItem = findChampionCarriedItem(state, championId, itemId, fromSlot);
     if (!carriedItem) return null;
 
-    const projectile = deps.buildProjectile(state, championId, champion, carriedItem);
+    const costs = buildThrowCostPatch(state, champion, carriedItem);
+    const xp = deps.buildThrowXpPatch({ ...state, ...costs }, championId);
+    // Strength uses the pre-throw stamina. The throw skill includes this award.
+    const projectile = deps.buildProjectile({ ...state, ...xp, championVitals: state.championVitals }, championId, champion, carriedItem);
     const throwPatch = deps.throwChampionCarriedItem(state, championId, itemId, fromSlot, projectile);
     if (!throwPatch) return null;
 
     return {
         ...throwPatch,
-        ...(deps.buildThrowXpPatch(state, championId) ?? {}),
+        ...costs,
+        ...xp,
     } as TThrowPatch & TXpPatch;
 }
 

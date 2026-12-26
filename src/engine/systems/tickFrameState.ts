@@ -1,4 +1,7 @@
 type TickFrameStateBase = {
+    level?: number;
+    position?: [number, number];
+    openPits?: Set<string>;
     optionsModalOpen: boolean;
     gamePhase: 'title' | 'exploration' | 'mirror_open' | 'endgame' | 'alternate_ending' | 'victory' | 'game_over';
     party: unknown[];
@@ -101,7 +104,18 @@ export function processTickFrame<TState extends TickFrameStateBase, TSensorState
         return state;
     }
     if (state.sleeping) {
-        return deps.applySleepFrame(state, now) ?? state;
+        const sleepPatch = deps.applySleepFrame(state, now);
+        if (!sleepPatch) return state;
+        // A delayed sensor can open a pit while the overlay is up. Resolve
+        // the landing in this update so the first visible frame is safe.
+        if (!sleepPatch.openPits || sleepPatch.openPits === state.openPits) return sleepPatch;
+        const landed = deps.applyImmediateTransportSquareEffects(state, sleepPatch, now);
+        const here = state.position && [state.level, ...state.position].join(',');
+        if (here && sleepPatch.openPits.has(here) && !state.openPits?.has(here) &&
+            landed.level !== undefined && landed.level !== state.level) {
+            return checkPartyAfterTick(state, { ...landed, sleeping: false }, deps.shouldEnterGameOver);
+        }
+        return landed;
     }
 
     const regenPatch = deps.applyRegenTick(state, delta);
@@ -155,11 +169,19 @@ export function processTickFrame<TState extends TickFrameStateBase, TSensorState
 
     const nextPatch = deps.applyImmediateTransportSquareEffects(afterCombat, nextPatchBase, now);
 
-    const nextParty = (nextPatch.party ?? afterCombat.party) as TState['party'];
-    const nextDeadChampions = (nextPatch.deadChampions ?? afterCombat.deadChampions) as TState['deadChampions'];
+    return checkPartyAfterTick(afterCombat, nextPatch, deps.shouldEnterGameOver);
+}
 
-    if (deps.shouldEnterGameOver({
-        phase: afterCombat.gamePhase,
+function checkPartyAfterTick<TState extends TickFrameStateBase>(
+    state: TState,
+    nextPatch: Partial<TState>,
+    shouldEnterGameOver: TickFrameDeps<TState, unknown>['shouldEnterGameOver'],
+): Partial<TState> {
+    const nextParty = (nextPatch.party ?? state.party) as TState['party'];
+    const nextDeadChampions = (nextPatch.deadChampions ?? state.deadChampions) as TState['deadChampions'];
+
+    if (shouldEnterGameOver({
+        phase: state.gamePhase,
         partySize: nextParty.length,
         deadChampionCount: Object.keys(nextDeadChampions).length,
     })) {

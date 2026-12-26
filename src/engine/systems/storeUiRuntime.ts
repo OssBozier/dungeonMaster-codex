@@ -24,10 +24,27 @@ type PartySelectionStateLike<TPartyMember extends PartyMemberLike> = {
     selectedChampionIndex: number;
 };
 
+type MirrorRoster = {
+    party: PartyMemberLike[];
+    deadChampions?: Record<number, PartyMemberLike>;
+};
+
+// Death removes a champion from the browser's live party array. Their bones
+// still occupy a roster slot and their original mirror stays empty.
+export function canRecruitFromMirror(state: MirrorRoster, championId: number, capacity = 4) {
+    const dead = state.deadChampions ?? {};
+    return state.party.length + Object.keys(dead).length < capacity
+        && !state.party.some(member => member.id === championId)
+        && !dead[championId];
+}
+
 export function buildOpenMirrorPatch(championId: number) {
-    return {
-        gamePhase: 'mirror_open' as const,
-        activeMirrorChampionId: championId,
+    return <TState extends MirrorRoster>(state: TState) => {
+        if (!canRecruitFromMirror(state, championId)) return state;
+        return {
+            gamePhase: 'mirror_open' as const,
+            activeMirrorChampionId: championId,
+        };
     };
 }
 

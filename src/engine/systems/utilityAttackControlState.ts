@@ -24,6 +24,7 @@ type UtilityControlActionState = {
     now: number;
     frontCreatures: CreatureInstance[];
     target: CreatureInstance | null;
+    warCryInfluenceLevel?: number;
     rightHandTypeId: number | undefined;
     targetTimers: CreatureTimers | undefined;
 };
@@ -103,19 +104,28 @@ export function buildUtilityRuntimeActionPatch<TPatch extends object, TMessage>(
         case 'Calm':
         case 'Brandish':
         case 'Blow Horn':
-        case 'War Cry':
+        case 'War Cry': {
+            const target = state.target ?? state.frontCreatures[0];
+            const targets = action === 'War Cry' && target
+                ? state.frontCreatures.filter((entry) =>
+                    entry.groupId === target.groupId && entry.typeId === target.typeId)
+                : state.frontCreatures;
             const fearResult = resolveFearUtilityAction(
                 action,
-                state.frontCreatures,
+                targets,
                 state.now,
                 state.rightHandTypeId,
                 {
                     getCreatureDef: deps.getCreatureDef,
+                    warCryInfluenceLevel: state.warCryInfluenceLevel,
                     randomInt: deps.randomInt,
                     quantizeDurationMs: deps.quantizeDurationMs,
                     timerTickMs: deps.timerTickMs,
                 },
             );
+            const fullAwards = action === 'War Cry'
+                ? Number(fearResult.frightenedCreatures.length > 0)
+                : fearResult.frightenedCreatures.length;
             return {
                 patch: basePatch,
                 fearResult,
@@ -123,13 +133,14 @@ export function buildUtilityRuntimeActionPatch<TPatch extends object, TMessage>(
                     ? {
                         influenceExperience: {
                             action,
-                            fullAwards: fearResult.frightenedCreatures.length,
-                            halfAwards: Math.max(0, fearResult.testedCreatureCount - fearResult.frightenedCreatures.length),
+                            fullAwards,
+                            halfAwards: fearResult.testedCreatureCount - fullAwards,
                             fullAmount: getOriginalInfluenceBonusExperience(action),
                             halfAmount: Math.floor(getOriginalInfluenceBonusExperience(action) / 2),
                         },
                     }
                     : {}),
             };
+        }
     }
 }

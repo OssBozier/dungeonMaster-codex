@@ -124,6 +124,7 @@ export function applyImmediateTransportSquareEffects<
     const nextOpenPits = basePatch.openPits ?? state.openPits;
     const nextOpenTeleporters = basePatch.openTeleporters ?? state.openTeleporters;
 
+    if (nextOpenPits === state.openPits && nextOpenTeleporters === state.openTeleporters) return basePatch;
     const openedPitKeys = [...nextOpenPits].filter((key) => !state.openPits.has(key));
     const openedTeleporterKeys = [...nextOpenTeleporters].filter((key) => !state.openTeleporters.has(key));
     if (openedPitKeys.length === 0 && openedTeleporterKeys.length === 0) return basePatch;

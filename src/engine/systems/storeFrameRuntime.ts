@@ -14,6 +14,8 @@ type StoreFrameGamePhase =
     | 'game_over';
 
 type StoreFrameStateBase = {
+    openPits?: Set<string>;
+    openTeleporters?: Set<string>;
     optionsModalOpen: boolean;
     gamePhase: StoreFrameGamePhase;
     party: unknown[];
@@ -141,7 +143,14 @@ export function buildStoreTickFramePatch<
         createStoreTickFrameRuntimeDeps({
             shouldEnterGameOver: deps.shouldEnterGameOver,
             applyEndgameFrame: deps.applyEndgameFrame,
-            applySleepFrame: deps.applySleepFrame,
+            applySleepFrame: (sleepState, sleepNow) => {
+                const patch = deps.applySleepFrame(sleepState, sleepNow);
+                if (!patch?.openTeleporters || patch.openTeleporters === sleepState.openTeleporters) return patch;
+                // processTickFrame resolves both kinds of transport when a pit changes.
+                // Otherwise an opening teleporter must still move its occupants during sleep.
+                if (patch.openPits && patch.openPits !== sleepState.openPits) return patch;
+                return deps.applyImmediateTransportSquareEffects(sleepState, patch, sleepNow);
+            },
             applyRegenTick: (regenState, regenDelta) =>
                 buildStoreExplorationRegenPatch(regenState, regenDelta, {
                     originalTimerTickSeconds: deps.originalTimerTickSeconds,

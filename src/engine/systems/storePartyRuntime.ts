@@ -243,41 +243,28 @@ export function createStorePartyRuntime<TCombatState>(params: StorePartyRuntimeP
         params.getChampionRuntimeBonuses(champion, currentVitals, activePotionBoosts, now),
     );
 
+    const survivalDeps = { ...params, getEffectiveChampionStatsRuntime: getEffectiveChampionStats };
     const advanceSurvivalTime = (
         state: SurvivalPartyState,
         stepCount: number,
         options?: { sleeping?: boolean },
-    ): AdvanceStoreSurvivalResult => applySurvivalDeaths(
-        state,
-        advanceSurvivalTimeState(
-            state,
-            stepCount,
-            {
-                sleepSurvivalIntervalTicks: params.sleepSurvivalIntervalTicks,
-                awakeSurvivalIntervalTicks: params.awakeSurvivalIntervalTicks,
-                originalTimerTickSeconds: params.originalTimerTickSeconds,
-                poisonTickIntervalSec: params.poisonTickIntervalSec,
-                foodDrainScale: params.foodDrainScale,
-                waterDrainScale: params.waterDrainScale,
-                maxFood: params.maxFood,
-                maxWater: params.maxWater,
-                sleepStatRelaxIntervalMask: params.sleepStatRelaxIntervalMask,
-                awakeStatRelaxIntervalMask: params.awakeStatRelaxIntervalMask,
-                normalizeChampionVitalsForChampion: params.normalizeChampionVitalsForChampion,
-                getEffectiveChampionStatsRuntime: getEffectiveChampionStats,
-                getChampionSkillLevelFromXP: params.getChampionSkillLevelFromXP,
-                getEquipmentSkillLevelModifier: params.getEquipmentSkillLevelModifier,
-                normalizeChampionTemporaryXP: params.normalizeChampionTemporaryXP,
-                computeOriginalTimeCriteria: params.computeOriginalTimeCriteria,
-                applyChampionStaminaDeltaOriginal: params.applyChampionStaminaDeltaOriginal,
-                applyLimits: params.applyLimits,
-                clampFoodWater: params.clampFoodWater,
-                getChampionStatRelaxTargets: params.getChampionStatRelaxTargets,
-                relaxChampionCurrentStatsTowardMaximum: params.relaxChampionCurrentStatsTowardMaximum,
-            },
-            options,
-        ),
-    );
+    ): AdvanceStoreSurvivalResult => {
+        // ST 1.2 decrements temporary skill XP inside ApplyTimeEffects
+        // (expanded program bytes 96174–96214). Keep it between recovery
+        // ticks, including across batches where later mana rolls use it.
+        const step = (current: SurvivalPartyState) => {
+            const next = advanceSurvivalTimeState(current, 1, survivalDeps, options);
+            if (next.lastSurvivalEffectGameTick === current.lastSurvivalEffectGameTick) {
+                next.championTemporaryXP = current.championTemporaryXP;
+            }
+            return next;
+        };
+        if (!stepCount) return advanceSurvivalTimeState(state, 0, survivalDeps, options);
+        let result = step(state);
+        for (let i = 1; i < stepCount; i++) result = step({ ...state, ...result });
+        result.advancedMs *= stepCount;
+        return applySurvivalDeaths(state, result);
+    };
 
     const isPartyRested = (state: PartyRestState): boolean =>
         isPartyRestedState(state, { getEffectiveChampionStatsRuntime: getEffectiveChampionStats });

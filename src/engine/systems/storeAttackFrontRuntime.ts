@@ -350,6 +350,9 @@ export function buildStoreAttackFrontRuntimePatch<TState extends StoreAttackFron
                         championVitals,
                         championId: targetChampionId,
                         championHealth: champion.health,
+                        warCryInfluenceLevel: selectedAttack.enumName === 'War Cry'
+                            ? getChampionMasteryLevel(targetChampionId, champion, 'influence')
+                            : undefined,
                         freezeLifeRemainingTicks: attackState.freezeLifeRemainingTicks,
                         seeThroughWallsUntil: attackState.seeThroughWallsUntil,
                         spellLights: attackState.spellLights,
@@ -425,22 +428,18 @@ export function buildStoreAttackFrontRuntimePatch<TState extends StoreAttackFron
                         party: xpPatch.party ?? xpState.party,
                     } as TState;
 
-                    combinedXpPatch = {
-                        championXP: xpState.championXP,
-                        championTemporaryXP: xpState.championTemporaryXP,
-                        ...(xpPatch.championVitals ? { championVitals: xpState.championVitals } : {}),
-                        ...(xpPatch.party ? { party: xpState.party } : {}),
-                    };
+                    // A level earned by the first award must survive the second.
+                    combinedXpPatch = { ...combinedXpPatch, ...xpPatch };
                 };
 
-                applySequentialXpPatch(selectedSkill, utilityXP);
-
+                // MENUS.C F401 grants Influence before F407 gives the action XP.
                 if (handled.influenceExperience) {
                     const specialInfluenceAmount =
                         handled.influenceExperience.fullAwards * handled.influenceExperience.fullAmount
                         + handled.influenceExperience.halfAwards * handled.influenceExperience.halfAmount;
                     applySequentialXpPatch('influence', specialInfluenceAmount);
                 }
+                applySequentialXpPatch(selectedSkill, utilityXP);
 
                 return {
                     ...handled.patch,

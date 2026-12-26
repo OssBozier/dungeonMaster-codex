@@ -1,10 +1,14 @@
 import type { Champion } from '../../types/champion';
 import type { ChampionEquipment, FloorItem } from '../../types/game';
+import { createChampionCurrentStats } from './championState';
+import { buildCloseMirrorPatch, canRecruitFromMirror } from './storeUiRuntime';
 
 type MirrorRecruitMode = 'resurrect' | 'reincarnate';
 
 type AddToPartyStateLike<TVitals, TXp, TTemporaryXp, TCombat> = {
     party: Champion[];
+    deadChampions?: Record<number, Champion>;
+    activeMirrorChampionId?: number | null;
     championInventories: Record<number, FloorItem[]>;
     championEquipment: Record<number, ChampionEquipment>;
     championVitals: Record<number, TVitals>;
@@ -37,15 +41,6 @@ type AddToPartyDeps<TVitals, TXp, TTemporaryXp, TCombat> = {
     createChampionCombatState: (cooldownSec: number) => TCombat;
 };
 
-type RemoveFromPartyStateLike = {
-    level: number;
-    position: [number, number];
-    party: Champion[];
-    floorItems: FloorItem[];
-    championInventories: Record<number, FloorItem[]>;
-    championEquipment: Record<number, ChampionEquipment>;
-};
-
 export function buildAddToPartyPatch<
     TVitals,
     TXp,
@@ -58,17 +53,42 @@ export function buildAddToPartyPatch<
     mode: MirrorRecruitMode,
     deps: AddToPartyDeps<TVitals, TXp, TTemporaryXp, TCombat>,
 ) {
-    if (state.party.some((entry) => entry.id === champion.id)) return null;
-    if (state.party.length >= deps.maxPartySize) return null;
+    if (!canRecruitFromMirror(state, champion.id, deps.maxPartySize)) return null;
+    if (state.activeMirrorChampionId != null && state.activeMirrorChampionId !== champion.id) return null;
 
-    const recruitedChampion = mode === 'reincarnate'
+    const reincarnating = mode === 'reincarnate';
+    const recruitedChampion = reincarnating
         ? deps.createReincarnatedChampion(champion)
         : champion;
     const newParty = [...state.party, recruitedChampion];
     const starterLoadout = deps.getChampionStarterLoadout(champion.id);
     const hasExistingEquipment = champion.id in state.championEquipment;
 
+    // Older saves may have cached wounds, supplies and experience from a dismissal.
+    // Reincarnation resets the skill record and applies the new rolls to current stats too.
+    let championVitals = state.championVitals;
+    if (!(champion.id in championVitals)) {
+        championVitals = {
+            ...championVitals,
+            [champion.id]: deps.createChampionVitals(
+                recruitedChampion,
+                recruitedChampion.health,
+                recruitedChampion.stamina,
+                recruitedChampion.mana,
+            ),
+        };
+    } else if (reincarnating) {
+        championVitals = {
+            ...championVitals,
+            [champion.id]: {
+                ...championVitals[champion.id],
+                currentStats: createChampionCurrentStats(recruitedChampion),
+            },
+        };
+    }
+
     return {
+        ...(state.activeMirrorChampionId === champion.id ? buildCloseMirrorPatch() : {}),
         party: newParty,
         gateOpen: newParty.length >= deps.maxPartySize,
         championInventories: champion.id in state.championInventories
@@ -77,26 +97,16 @@ export function buildAddToPartyPatch<
         championEquipment: hasExistingEquipment
             ? state.championEquipment
             : { ...state.championEquipment, [champion.id]: starterLoadout.equipment },
-        championVitals: champion.id in state.championVitals
-            ? state.championVitals
-            : {
-                ...state.championVitals,
-                [champion.id]: deps.createChampionVitals(
-                    recruitedChampion,
-                    recruitedChampion.health,
-                    recruitedChampion.stamina,
-                    recruitedChampion.mana,
-                ),
-            },
-        championXP: champion.id in state.championXP
+        championVitals,
+        championXP: !reincarnating && champion.id in state.championXP
             ? state.championXP
             : {
                 ...state.championXP,
-                [champion.id]: mode === 'reincarnate'
+                [champion.id]: reincarnating
                     ? deps.createEmptyChampionXP()
                     : deps.buildInitialChampionXP(recruitedChampion),
             },
-        championTemporaryXP: champion.id in state.championTemporaryXP
+        championTemporaryXP: !reincarnating && champion.id in state.championTemporaryXP
             ? state.championTemporaryXP
             : {
                 ...state.championTemporaryXP,
@@ -117,33 +127,8 @@ export function buildAddToPartyPatch<
     };
 }
 
-export function buildRemoveFromPartyPatch<TState extends RemoveFromPartyStateLike>(
-    state: TState,
-    championId: number,
-) {
-    const newParty = state.party.filter((entry) => entry.id !== championId);
-    const [y, x] = state.position;
-    const inventory = state.championInventories[championId] ?? [];
-    const equipment = state.championEquipment[championId] ?? {};
-    const carriedItems = [
-        ...inventory,
-        ...(Object.values(equipment).filter(Boolean) as FloorItem[]),
-    ];
-    const inHallOfChampions = state.level === 0;
-    const dropped: FloorItem[] = [
-        ...carriedItems,
-    ].map((item) => ({ ...item, mapIndex: state.level, x, y, tilePos: 'North' }));
-
-    return {
-        party: newParty,
-        gateOpen: false,
-        floorItems: inHallOfChampions
-            ? state.floorItems
-            : [...state.floorItems, ...dropped],
-        championInventories: {
-            ...state.championInventories,
-            [championId]: inHallOfChampions ? carriedItems : [],
-        },
-        championEquipment: { ...state.championEquipment, [championId]: {} },
-    };
+// Retain the legacy store signature. In English ST 1.2 recruitment is final.
+export function buildRemoveFromPartyPatch<TState>(state: TState, championId: number) {
+    void championId;
+    return state;
 }

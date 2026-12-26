@@ -1,17 +1,6 @@
 import type { DoorObject, GameTile } from '../../types/game';
 
 const FALLBACK_DOOR_TYPE = 1;
-const CORRECTED_IRON_DOOR_KEYS = new Set([
-    // Hall return / Firestaff path: the raw snapshot still exposes the door
-    // just north of [g:1,3] as a portcullis, but the expected presentation
-    // for this specific gate is the same fully opaque iron door family used
-    // by the late-game pass.
-    '1,2',
-    '42,30',
-    '44,32',
-    '47,37',
-    '49,40',
-]);
 
 function resolveFallbackDoorOpenDirection(
     orientation: GameTile['orientation'],
@@ -20,12 +9,9 @@ function resolveFallbackDoorOpenDirection(
 }
 
 function resolveDoorType(tile: GameTile, door: DoorObject): number {
-    if (
-        door.doorType === 0 &&
-        tile.globalX !== undefined &&
-        tile.globalY !== undefined &&
-        CORRECTED_IRON_DOOR_KEYS.has(`${tile.globalX},${tile.globalY}`)
-    ) {
+    // The special return gate has a solid face over a grate. Hatari throws
+    // at door 107 stop here even when the same object passes through 153.
+    if (door.doorType === 0 && tile.globalX === 1 && tile.globalY === 2) {
         return 2;
     }
     return door.doorType;
