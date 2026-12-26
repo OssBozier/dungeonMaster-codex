@@ -279,7 +279,7 @@ export function dispatchTriggeredSensorEffect<TState extends SensorTriggeredStat
 
                 const effectiveAction = targetSensor.action === 'Hold'
                     ? ((((nextData === 0) ? 1 : 0) !== (targetSensor.revert ? 1 : 0)) ? 'Set' : 'Clear')
-                    : (currentData === 0 ? targetSensor.action : null);
+                    : (nextData === 0 ? targetSensor.action : null);
                 if (!effectiveAction) continue;
 
                 if (!options?.ignoreTriggeredDelay && targetSensor.delay > 0 && deps.queueDelayedTriggeredSensorEffect) {
