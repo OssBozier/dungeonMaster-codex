@@ -123,6 +123,10 @@ export interface Projectile {
     visualVariant?: ProjectileVisualVariant;
     damage: [number, number];
     nextMoveAt: number;
+    // Absent on launch. A tile has two successive projectile cell events.
+    flightStep?: { crossesSquare: boolean; waitTicks: number };
+    // Hand throws keep the same cell deadline across sleep and waking.
+    nextCellGameTick?: number;
     remainingRange?: number;
     remainingAttack?: number;
     stepDecay?: number;
@@ -226,6 +230,7 @@ export interface PersistedSaveData {
     openPits: string[];
     openTeleporters: string[];
     openWalls: string[];
+    openWallsIncludeDefaults?: boolean;
     activeSensors: string[];
     firedSensors: string[];
     sensorRuntimeData?: Record<string, number>;

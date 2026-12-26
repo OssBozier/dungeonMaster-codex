@@ -47,3 +47,50 @@ export const DOOR_RECLOSE_DURATION_SECONDS = quantizeMsToOriginalVbls(500) / 100
 export function clampFrameDeltaSeconds(deltaSeconds: number): number {
     return Math.min(Math.max(deltaSeconds, 0), MAX_FRAME_DELTA_SECONDS);
 }
+
+// Keep the browser's 60 Hz pacing across displays. This is a presentation
+// baseline, independent of the duration of an in-game timer tick.
+const REFERENCE_HZ = 60;
+
+export function cameraBlend(alphaAt60Hz: number, seconds: number): number {
+    return 1 - (1 - alphaAt60Hz) ** (clampFrameDeltaSeconds(seconds) * REFERENCE_HZ);
+}
+
+type ClockState = {
+    sleeping: boolean;
+    paused: boolean;
+    optionsModalOpen: boolean;
+    gamePhase: string;
+};
+
+function runningSleep(state: ClockState): boolean {
+    return state.sleeping && state.gamePhase === 'exploration' && !state.paused && !state.optionsModalOpen;
+}
+
+export function createGameplayClock(
+    getState: () => ClockState,
+    tick: (delta: number, now: number) => void,
+) {
+    let remainder = 0;
+    return (deltaSeconds: number, now: number) => {
+        const seconds = clampFrameDeltaSeconds(deltaSeconds);
+        if (!runningSleep(getState())) {
+            remainder = 0;
+            tick(seconds, now);
+            return;
+        }
+
+        // A sleep update advances one whole game tick. Preserve fractional
+        // steps between renders, and never spend leftover steps after waking.
+        const due = remainder + seconds * REFERENCE_HZ;
+        const steps = Math.floor(due + 1e-9);
+        remainder = Math.max(0, due - steps);
+        for (let i = 0; i < steps; i += 1) {
+            tick(1 / REFERENCE_HZ, now);
+            if (!runningSleep(getState())) {
+                remainder = 0;
+                break;
+            }
+        }
+    };
+}

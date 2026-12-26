@@ -281,6 +281,7 @@ import {
 import { resolveCanonicalSpellStatsName } from './systems/spellStats';
 import {
     ALTERNATE_ENDING_HALL_FIREBALL_ORIGIN,
+    atAlternateEndingHall,
     buildAlternateEndingFramePatch,
     buildAlternateEndingHallStartPatch,
     shouldStartAlternateEndingHallSequence,
@@ -629,6 +630,8 @@ function buildAlternateEndingHallStartPatchIfNeeded(
     >,
     now: number,
 ): Partial<GameState> | null {
+    // Avoid scanning every inventory twice on every frame outside the trigger.
+    if (!atAlternateEndingHall(state)) return null;
     const hasIncompleteFirestaff = partyHasMatchingItem(
         state.championInventories,
         state.championEquipment,
@@ -2557,11 +2560,19 @@ function applyStatsToStateTransitionPatch(
     extraDelta?: GameStatsDelta,
 ): Partial<GameState> | GameState | null | undefined {
     if (!patch || patch === state) return patch;
-    const nextState = { ...state, ...(patch as Partial<GameState>) } as GameState;
-    const transitionDelta = buildGameStatsTransitionDelta(state, nextState, damageSource);
+    // This runs several times per frame. Project only the fields statistics use.
+    const transitionDelta = buildGameStatsTransitionDelta(state, {
+        creatures: patch.creatures ?? state.creatures,
+        championVitals: patch.championVitals ?? state.championVitals,
+        damageEvents: patch.damageEvents ?? state.damageEvents,
+        deadChampions: patch.deadChampions ?? state.deadChampions,
+        level: patch.level ?? state.level,
+        elapsedGameTimeTicks: patch.elapsedGameTimeTicks ?? state.elapsedGameTimeTicks,
+    }, damageSource);
     let gameStats = state.gameStats;
     if (extraDelta) gameStats = applyGameStatsDelta(gameStats, extraDelta);
     gameStats = applyGameStatsDelta(gameStats, transitionDelta);
+    if (gameStats === state.gameStats && !('gameStats' in patch)) return patch;
     return {
         ...(patch as Partial<GameState>),
         gameStats,
@@ -3892,7 +3903,7 @@ const storeCreator: StateCreator<GameState> = (set, get) => ({
             baseState: GameState,
             patch: GameState | Partial<GameState> | null | undefined,
         ): GameState => {
-            if (!patch) return baseState;
+            if (!patch || patch === baseState) return baseState;
             return { ...baseState, ...patch } as GameState;
         };
 
