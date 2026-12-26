@@ -1,5 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { CREATURE_TYPES } from '../src/data/creatures.js';
+import { getGameMap } from '../src/data/mapLoader.js';
+import { preloadDungeonData } from '../src/data/dungeonData.js';
+import { normaliseWaterContainer } from '../src/data/waterContainers.js';
+import { createStoreCreatureSpatialRuntime } from '../src/engine/systems/storeCreatureSpatialRuntime.js';
 import { createStoreWorldRuntime } from '../src/engine/systems/storeWorldRuntime.js';
 import type { ChampionEquipment, CreatureInstance, FloorItem, GameMap, SensorObject, WallTextObject } from '../src/types/game.js';
 
@@ -119,6 +124,28 @@ function createRuntime(
 
     return { runtime, registeredTimers, reservationCalls };
 }
+
+test('the ST placements retain water, carried torch charges and individual group cells', async () => {
+    await preloadDungeonData();
+    const spatial = createStoreCreatureSpatialRuntime({ creatureTypes: CREATURE_TYPES });
+    const runtime = createStoreWorldRuntime({
+        ...createBaseParams([0, 1, 2, 3].map(getGameMap), new Map(), []),
+        normaliseWaterContainer,
+        creatureTypes: CREATURE_TYPES,
+        parseItemCharges: () => ({}),
+        normalizeCreatureCells: spatial.normalizeCreatureCells,
+        buildRuntimeCreatureGroupId: spatial.buildRuntimeCreatureGroupId,
+    });
+    const skins = runtime.buildFloorItems().filter(item => /_Misc_(11|125|31|42)$/.test(item.id));
+    assert.deepEqual(skins.map(i => [i.mapIndex, i.x, i.y, i.waterCharges]), [
+        [0, 4, 15, 3], [1, 13, 29, 3], [2, 8, 28, 0], [3, 23, 31, 3],
+    ]);
+    const group = runtime.buildCreatureInstancesForLevel(1).filter(c => c.x === 8 && c.y === 24);
+    assert.deepEqual(group.map(c => [c.currentHP, c.cell]), [
+        [51, 'frontRight'], [52, 'frontLeft'], [50, 'backLeft'], [52, 'backRight'],
+    ]);
+    assert.equal(group[0].carriedItems?.[0].actionCharges, 15);
+});
 
 test('store world runtime builds initial creatures with timer registration and normalized cells', () => {
     const maps = [

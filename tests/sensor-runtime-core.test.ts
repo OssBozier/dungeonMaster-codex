@@ -177,3 +177,21 @@ test('queueOrComputeSensorEffect preserves delayed action overrides for effectiv
         actionOverride: 'Set',
     }]);
 });
+
+test('the delayed wall release on the ST mummy plate is spent on the first activation', () => {
+    const plate = createSensor(184, 'North', { type: 2, delay: 1, onceOnly: true, revert: true, action: 'Set' });
+    const trigger = (firedSensors: Set<string>) => queueOrComputeSensorEffect(
+        plate, 3, { firedSensors }, [], {
+            computeSensorEffect: () => { throw new Error('expected a delayed effect'); },
+            originalTimerTicksToSeconds: ticks => ticks * 0.24,
+            getFiredSensors: state => state.firedSensors,
+            setFiredSensors: (_state, fired) => ({ firedSensors: fired }),
+            getSensorStateKey,
+        },
+    );
+    const first = trigger(new Set());
+    assert.equal(first.pendingSensorEvents.length, 1);
+    const spent = first.sensorChanges.firedSensors!;
+    assert.ok(spent.has('3_184'));
+    assert.deepEqual(trigger(spent), { sensorChanges: {}, pendingSensorEvents: [] });
+});

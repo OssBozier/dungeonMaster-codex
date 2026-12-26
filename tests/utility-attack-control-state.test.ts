@@ -70,7 +70,7 @@ test('buildUtilityRuntimeActionPatch returns a control update for Confuse and Fl
     assert.deepEqual(confuse.controlUpdate?.nextTimers, { mt: 0.75, at: 1.25 });
 
     assert.equal(fluxcage.controlUpdate?.kind, 'fluxcaged');
-    assert.equal(fluxcage.controlUpdate?.expiresAt, 121000);
+    assert.equal(fluxcage.controlUpdate?.expiresAt, 25000);
 });
 
 test('buildUtilityRuntimeActionPatch reports a missing target for control actions', () => {

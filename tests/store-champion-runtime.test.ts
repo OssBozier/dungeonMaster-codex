@@ -234,10 +234,51 @@ test('store champion runtime relaxes current stats toward effective targets and 
     assert.equal(relaxed.antiFire, 6);
 });
 
-test('store champion runtime keeps original statistic gains bounded for high current values', async () => {
+test('stat potions retain diminishing returns on both sides of the taper thresholds', async () => {
     const { adjustOriginalStatisticCurrentValue } = await loadStoreChampionRuntime();
     assert.equal(adjustOriginalStatisticCurrentValue(100, 4), 104);
+    assert.equal(adjustOriginalStatisticCurrentValue(120, 8), 128);
+    assert.equal(adjustOriginalStatisticCurrentValue(121, 8), 126);
     assert.equal(adjustOriginalStatisticCurrentValue(130, 4), 133);
+    assert.equal(adjustOriginalStatisticCurrentValue(150, 8), 155);
+    assert.equal(adjustOriginalStatisticCurrentValue(151, 8), 154);
     assert.equal(adjustOriginalStatisticCurrentValue(160, 8), 163);
+    assert.equal(adjustOriginalStatisticCurrentValue(169, 8), 172);
+    assert.equal(adjustOriginalStatisticCurrentValue(249, 8), 250);
+    assert.equal(adjustOriginalStatisticCurrentValue(250, 8), 250);
+    assert.equal(adjustOriginalStatisticCurrentValue(250, -8), 242);
     assert.equal(adjustOriginalStatisticCurrentValue(5, -20), 0);
+});
+
+test('each stat potion caps only the boosted stat at 250', async () => {
+    const { adjustOriginalStatisticCurrentValue, createChampionVitals } = await loadStoreChampionRuntime();
+    const { resolvePotionConsumption } = await import('../src/engine/systems/potionConsumption.js');
+    const champion = createChampion(1);
+    for (const effect of ['strength', 'dexterity', 'wisdom', 'vitality'] as const) {
+        const vitals = createChampionVitals(champion, 30, 20, 10, 1234, 1111);
+        vitals.currentStats[effect] = 249;
+        const expected = { ...vitals, currentStats: { ...vitals.currentStats, [effect]: 250 } };
+        const result = resolvePotionConsumption({
+            effect,
+            item: {
+                id: 'potion', category: 'Potion', typeId: 1, potionPower: 255,
+                mapIndex: 0, x: 0, y: 0, tilePos: 'North',
+            },
+            championId: champion.id,
+            vitals,
+            effective: champion,
+            normalizedStats: vitals.currentStats,
+            activeShields: [],
+            now: 1000,
+        }, {
+            adjustStatisticCurrentValue: adjustOriginalStatisticCurrentValue,
+            buildEmptyFlaskReplacement: (item) => ({ ...item, typeId: 20 }),
+            getPartyShieldKind: () => 'physical',
+            quantizeDurationMs: (ms) => ms,
+            healChampionWounds: () => ({}),
+            timerTickMs: 240,
+        });
+        assert.deepEqual(result?.nextVitals, expected, effect);
+        assert.equal(vitals.currentStats[effect], 249);
+    }
 });

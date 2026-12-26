@@ -341,6 +341,7 @@ test('buildSupportedUtilityAttackPatch clears runtime control statuses when Fuse
         createAction('Fuse'),
         createState({
             creatures: [createCreature('lord-chaos', { typeId: 23 })],
+            activeFluxcages: [{ id: 'party', level: 0, x: 1, y: 1, expiresAt: 2_000 }],
             rightHand: { category: 'Weapon', typeId: 45, rawName: 'Firestaff Complete' },
             rightHandTypeId: 45,
             rightHandWeaponName: 'Firestaff',
@@ -478,7 +479,7 @@ test('buildSupportedUtilityAttackPatch places a Fluxcage on the front tile when 
             y: fluxcage.y,
             expiresAt: fluxcage.expiresAt,
         })),
-        [{ level: 0, x: 1, y: 0, expiresAt: 121_000 }],
+        [{ level: 0, x: 1, y: 0, expiresAt: 25_000 }],
     );
     assert.deepEqual(
         patch.spellVisualEvents?.map((event) => event.effect),
@@ -506,9 +507,10 @@ test('buildSupportedUtilityAttackPatch lets Lord Chaos escape a Fluxcage cast on
             },
         }),
     );
-    const patch = result.patch as TestPatch & { creatures?: CreatureInstance[]; spellVisualEvents?: SpellVisualEvent[] };
+    const patch = result.patch as TestPatch & { creatures?: CreatureInstance[]; activeFluxcages?: ActiveFluxcage[] };
 
     assert.equal(controlUpdateCalled, false);
+    assert.deepEqual(patch.activeFluxcages?.map(c => [c.x, c.y, c.expiresAt]), [[1, 0, 25_000]]);
     assert.deepEqual(
         patch.creatures?.map((creature) => [creature.id, creature.x, creature.y]),
         [['lord-chaos', 2, 0]],
@@ -546,4 +548,35 @@ test('buildSupportedUtilityAttackPatch lets Fuse start when tile Fluxcages are t
     const patch = result.patch as TestPatch & { gamePhase?: string };
 
     assert.equal(patch.gamePhase, 'endgame');
+});
+
+test('ST map 12 corner needs cages at (16,0) and the party square (15,1) to Fuse Chaos at (15,0)', () => {
+    for (const [east, south, success] of [
+        [false, false, false], [true, false, false], [false, true, false], [true, true, true],
+    ]) {
+        const state = {
+            ...createState({
+                creatures: [createCreature('chaos', { typeId: 23, mapIndex: 12, x: 15, y: 0 })],
+                rightHand: { category: 'Weapon', typeId: 45 },
+                rightHandTypeId: 45,
+                activeFluxcages: [
+                    { id: 'east', level: 12, x: 16, y: 0, expiresAt: east ? 25_000 : 1000 },
+                    { id: 'south', level: 12, x: 15, y: 1, expiresAt: south ? 25_000 : 1000 },
+                ],
+            }),
+            level: 12, position: [1, 15] as [number, number],
+        };
+        const { patch } = buildSupportedUtilityAttackPatch(
+            createAction('Fuse'), state, createBasePatch(),
+            createDeps({
+                getMapTile: (_level, x, y) => ({
+                    x, y, type: (x === 16 && y === 0) || (x === 15 && y === 1) ? 'Floor' : 'Wall', objects: [],
+                }),
+            }),
+        );
+        assert.equal(patch?.gamePhase === 'endgame', success);
+        if (!east) {
+            assert.deepEqual((patch as TestPatch & { creatures: CreatureInstance[] }).creatures.map(c => [c.x, c.y]), [[16, 0]]);
+        }
+    }
 });

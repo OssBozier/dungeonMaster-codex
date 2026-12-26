@@ -71,8 +71,10 @@ test('resolveBlockedSpellProjectileConsequences builds a blocked poison cloud wi
         projectileAttack: 99,
         elapsedGameTimeTicks: 120,
         projectileDamage: { min: 4, max: 8 },
-        initialRange: 0,
-        buildBlockedPoisonCloud: (_level, _x, _y, _attack, _elapsedGameTimeTicks, scaledVisual) => {
+        initialRange: 42,
+        buildBlockedPoisonCloud: (_level, _x, _y, attack, nextPulseGameTick, scaledVisual) => {
+            assert.equal(attack, 42);
+            assert.equal(nextPulseGameTick, 121);
             assert.equal(scaledVisual, 0.75 * 1.08);
             return poisonCloud;
         },

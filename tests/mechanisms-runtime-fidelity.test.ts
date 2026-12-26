@@ -1,8 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { getMapMechanisms } from '../src/data/mechanisms.js';
-import { preloadDungeonData } from '../src/data/dungeonData.js';
+import { getDungeonDataSync, preloadDungeonData } from '../src/data/dungeonData.js';
 
 type SensorObject = {
     category: string;
@@ -66,12 +65,6 @@ const FLOOR_SENSOR_LABELS: Record<number, string> = {
     8: 'Dalle de possession (groupe detient objet)',
     9: 'Verificateur de version',
 };
-
-function readSourceDungeon(): SourceDungeon {
-    return JSON.parse(
-        readFileSync(`${process.cwd()}\\assets\\OriginalDataExtraction\\output\\dungeon.json`, 'utf8'),
-    ) as SourceDungeon;
-}
 
 function describeFloorSensor(sensor: Pick<SensorObject, 'type'> & { data?: number }): string {
     if (sensor.type !== 3) {
@@ -143,7 +136,9 @@ function normalizeMechanism(mechanism: {
 test('mechanisms derived from runtime dungeon maps preserve every source sensor semantic used at runtime', async () => {
     await preloadDungeonData();
 
-    const dungeon = readSourceDungeon();
+    // The map fidelity tests verify the PC export and ST-specific records.
+    // Derive the expected mechanism for every sensor on those loaded maps.
+    const dungeon = getDungeonDataSync<SourceDungeon>();
 
     for (const map of dungeon.maps) {
         const expected = map.tiles

@@ -18,14 +18,14 @@ test('formatKeybinding renders arrows and letters for UI', () => {
     assert.equal(formatKeybinding(['ArrowUp', 'w']), '↑ / W');
 });
 
-test('default movement bindings use QWERTY letters while keeping arrows', () => {
+test('default movement bindings pair the ST movement pad with QWERTY letters', () => {
     assert.deepEqual(DEFAULT_KEYBINDINGS, {
         moveForward: ['ArrowUp', 'w'],
         moveBackward: ['ArrowDown', 's'],
-        turnLeft: ['ArrowLeft', 'a'],
-        turnRight: ['ArrowRight', 'd'],
-        strafeLeft: ['q'],
-        strafeRight: ['e'],
+        turnLeft: ['Insert', 'a'],
+        turnRight: ['Home', 'd'],
+        strafeLeft: ['ArrowLeft', 'q'],
+        strafeRight: ['ArrowRight', 'e'],
     });
 });
 

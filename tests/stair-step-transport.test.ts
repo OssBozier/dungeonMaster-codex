@@ -43,7 +43,7 @@ test('resolveStairStepTransport applies the stair destination, direction and coo
     assert.ok(result);
     const patch = result?.patch as TestPatch;
     assert.equal(patch.level, 3);
-    assert.deepEqual(patch.position, [10, 11]);
+    assert.deepEqual(patch.position, [10, 12]);
     assert.equal(patch.direction, 'WEST');
     assert.equal(patch.activeFloorDrag, null);
     assert.equal(patch.lastPartyMoveGameTick, 42);

@@ -176,3 +176,40 @@ test('isPartyRestedState reports false until all living champions are topped up'
         { getEffectiveChampionStatsRuntime: baseDeps.getEffectiveChampionStatsRuntime },
     ), true);
 });
+
+test('changing sleep state keeps recovery and stat decay on the game clock', () => {
+    const vitals = createVitals();
+    vitals.currentStats.strength = 250;
+    const state = {
+        party: [createChampion(1)],
+        championVitals: { 1: vitals },
+        championEquipment: {},
+        championXP: {},
+        championTemporaryXP: { 1: createEmptyChampionTemporaryXP() },
+        elapsedGameTimeTicks: 40,
+        lastSurvivalEffectGameTick: 0,
+        freezeLifeRemainingTicks: 0,
+        lastPartyMoveGameTick: 0,
+        activePotionBoosts: [],
+    };
+    const deps = {
+        ...baseDeps,
+        sleepSurvivalIntervalTicks: 16,
+        awakeSurvivalIntervalTicks: 64,
+        sleepStatRelaxIntervalMask: 63,
+        awakeStatRelaxIntervalMask: 255,
+        relaxChampionCurrentStatsTowardMaximum: (stats: ChampionVitals['currentStats']) =>
+            ({ ...stats, strength: stats.strength - 1 }),
+    };
+    const before = advanceSurvivalTimeState(state, 7, deps, { sleeping: true });
+    assert.equal(before.lastSurvivalEffectGameTick, 0);
+    const asleep = advanceSurvivalTimeState({ ...state, ...before }, 1, deps, { sleeping: true });
+    assert.equal(asleep.lastSurvivalEffectGameTick, 48);
+    const awake = advanceSurvivalTimeState({ ...state, ...asleep }, 16, deps);
+    assert.equal(awake.lastSurvivalEffectGameTick, 64);
+    assert.equal(awake.championVitals[1].currentStats.strength, 250);
+    const sleptThrough = advanceSurvivalTimeState({ ...state, ...asleep }, 16, deps, { sleeping: true });
+    assert.equal(sleptThrough.championVitals[1].currentStats.strength, 249);
+    const later = advanceSurvivalTimeState({ ...state, ...awake }, 192, deps);
+    assert.equal(later.championVitals[1].currentStats.strength, 249);
+});

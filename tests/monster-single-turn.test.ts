@@ -130,12 +130,12 @@ const emptyProjectile = (): Projectile => ({
     nextMoveAt: 0,
 });
 
-test('resolveMonsterSingleTurn lets smell-driven pursuit move without playing a sight-based move sound', () => {
+function pursueAlongCorridor(destination: 'Floor' | 'Stairs') {
     const creature = createCreature();
     const championEquipment: Record<number, ChampionEquipment> = {};
     const damageEvents: DamageEvent[] = [];
 
-    const result = resolveMonsterSingleTurn(
+    return resolveMonsterSingleTurn(
         {
             creature,
             creatureIndex: 0,
@@ -177,7 +177,7 @@ test('resolveMonsterSingleTurn lets smell-driven pursuit move without playing a 
             hasLineOfSight: () => true,
             nextMonsterMoveDelaySeconds: () => 0.6,
             nextMonsterAttackDelaySeconds: () => 1.2,
-            monsterWalkable: () => true,
+            monsterWalkable: (_, y, x) => y === 4 && x === 6,
             canCreatureShareTile: () => true,
             canArchenemyDoubleMove: () => null,
             chooseCreatureProjectileEffect: () => null,
@@ -211,15 +211,25 @@ test('resolveMonsterSingleTurn lets smell-driven pursuit move without playing a 
             }),
             attackWindowMs: 500,
             buildFrightenedUntilMs: (nowMs) => nowMs + 1000,
-            getTile: () => undefined,
+            getTile: (_, x, y) => ({ x, y, type: destination, objects: [] }),
             getTeleporter: () => undefined,
             resolveCreatureTeleporterTransport: (_state, level, x, y, _direction, cell) => ({ level, x, y, cell }),
             normalizeCreatureCellsOnTile: (creatures) => creatures,
         },
     );
 
+}
+
+test('resolveMonsterSingleTurn lets smell-driven pursuit move without playing a sight-based move sound', () => {
+    const result = pursueAlongCorridor('Floor');
     assert.equal(result.notifyMove, true);
     assert.equal(result.movementSound, null);
+});
+
+test('ST monsters turn back at a stair even when it is the only adjacent exit', () => {
+    const result = pursueAlongCorridor('Stairs');
+    assert.equal(result.notifyMove, false);
+    assert.deepEqual([result.creatures[0].x, result.creatures[0].y], [5, 4]);
 });
 
 test('resolveMonsterSingleTurn applies the original post-attack behavior delay to both timers', () => {

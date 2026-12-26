@@ -945,3 +945,13 @@ test('hydratePersistedGameState strips disabled teleporter keys from saves', () 
         Date.now = originalNow;
     }
 });
+
+test('all four boosted stats survive a save and reload at 250', () => {
+    const now = 30_000;
+    const state = createState(now);
+    const boosted = { strength: 250, dexterity: 250, wisdom: 250, vitality: 250 };
+    Object.assign(state.championVitals[1].currentStats, boosted);
+    const saved = buildPersistedSaveData(state, createRuntimeMaps(now));
+    const restored = hydratePersistedGameState(JSON.parse(JSON.stringify(saved)), now);
+    assert.deepEqual(restored.championVitals[1].currentStats, { ...createVitals().currentStats, ...boosted });
+});

@@ -1,9 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSleepFramePatch } from '../src/engine/systems/sleepFrameState.js';
+import { buildStoreCombatTickPatch } from '../src/engine/systems/storeDoorRuntime.js';
+import type { Champion } from '../src/types/champion.js';
 
 type SleepTestState = {
     sleeping: boolean;
+    movementCooldown: number;
     pendingSensorEvents: string[];
     pendingGeneratorSpawns: string[];
     championVitals: Record<number, { hp: number }>;
@@ -20,6 +23,7 @@ type SleepTestState = {
 test('buildSleepFramePatch returns null when sleep is inactive', () => {
     const state: SleepTestState = {
         sleeping: false,
+        movementCooldown: 0,
         pendingSensorEvents: [],
         pendingGeneratorSpawns: [],
         championVitals: {},
@@ -36,7 +40,6 @@ test('buildSleepFramePatch returns null when sleep is inactive', () => {
             processPendingSensorEvents: () => ({ sensorChanges: {}, pendingSensorEvents: [] }),
             processPendingGeneratorSpawns: () => ({ sensorChanges: {}, pendingGeneratorSpawns: [] }),
             applyCombatTick: () => null,
-            isPartyRested: () => true,
         },
     );
 
@@ -46,6 +49,7 @@ test('buildSleepFramePatch returns null when sleep is inactive', () => {
 test('buildSleepFramePatch merges survival, pending, generator and combat patches', () => {
     const state: SleepTestState = {
         sleeping: true,
+        movementCooldown: 0,
         pendingSensorEvents: ['old'],
         pendingGeneratorSpawns: ['old-gen'],
         championVitals: { 1: { hp: 10 } },
@@ -73,7 +77,6 @@ test('buildSleepFramePatch merges survival, pending, generator and combat patche
                 pendingGeneratorSpawns: [],
             }),
             applyCombatTick: () => ({ damageEvents: [] }),
-            isPartyRested: () => true,
         },
     );
 
@@ -91,13 +94,54 @@ test('buildSleepFramePatch merges survival, pending, generator and combat patche
         pendingSensorEvents: [],
         activeSensors: new Set(['b']),
         pendingGeneratorSpawns: [],
-        sleeping: false,
     });
+});
+
+test('sleep advances movement and attack delays before sensors without waking', () => {
+    const state = {
+        sleeping: true,
+        movementCooldown: 0.48,
+        party: [{ id: 1 } as Champion],
+        championCombat: { 1: { cooldown: 0.4, cooldownMax: 0.4, defenseModifier: 4 } },
+        damageEvents: [],
+        pendingSensorEvents: [],
+        pendingGeneratorSpawns: [],
+        championVitals: {},
+        championTemporaryXP: {},
+    };
+    const step = (before: typeof state, tick: number) => buildSleepFramePatch(before, 1000, {
+        advanceSurvivalTime: () => ({
+            championVitals: {},
+            championTemporaryXP: {},
+            elapsedGameTimeTicks: tick,
+            lastSurvivalEffectGameTick: 0,
+            freezeLifeRemainingTicks: 0,
+            advancedMs: 240,
+        }),
+        ageTimedEffectsByMs: () => ({}),
+        applyCombatTick: (current, delta, now) => buildStoreCombatTickPatch(current, delta, now, 500),
+        processPendingSensorEvents: (delta, current) => {
+            assert.equal(delta, 0.24);
+            assert.equal(current.movementCooldown, tick === 1 ? 0.24 : 0);
+            assert.equal(current.championCombat[1].defenseModifier, tick === 1 ? 4 : 0);
+            return { sensorChanges: {}, pendingSensorEvents: [] };
+        },
+        processPendingGeneratorSpawns: () => ({ sensorChanges: {}, pendingGeneratorSpawns: [] }),
+    });
+
+    const first = { ...state, ...step(state, 1) };
+    assert.ok(first.sleeping);
+    assert.ok(Math.abs(first.championCombat[1].cooldown - 0.16) < 1e-9);
+    const second = { ...first, ...step(first, 2) };
+    assert.equal(second.sleeping, true);
+    assert.equal(second.movementCooldown, 0);
+    assert.equal(second.championCombat[1].cooldown, 0);
 });
 
 test('buildSleepFramePatch forwards the frame time to timed-effects aging', () => {
     const state: SleepTestState = {
         sleeping: true,
+        movementCooldown: 0,
         pendingSensorEvents: [],
         pendingGeneratorSpawns: [],
         championVitals: { 1: { hp: 10 } },
@@ -129,7 +173,6 @@ test('buildSleepFramePatch forwards the frame time to timed-effects aging', () =
                 pendingGeneratorSpawns: [],
             }),
             applyCombatTick: () => null,
-            isPartyRested: () => true,
         },
     );
 
@@ -139,6 +182,7 @@ test('buildSleepFramePatch forwards the frame time to timed-effects aging', () =
 test('buildSleepFramePatch feeds the advanced state into later sleep-frame stages', () => {
     const state: SleepTestState = {
         sleeping: true,
+        movementCooldown: 0,
         pendingSensorEvents: [],
         pendingGeneratorSpawns: [],
         championVitals: { 1: { hp: 10 }, 2: { hp: 20 } },
@@ -167,22 +211,24 @@ test('buildSleepFramePatch feeds the advanced state into later sleep-frame stage
                 pendingGeneratorSpawns: [],
             }),
             applyCombatTick: (sleepState) => ({
+                sleeping: false,
                 championVitals: {
                     ...sleepState.championVitals,
                     2: { hp: sleepState.championVitals[2]!.hp - 1 },
                 },
             }),
-            isPartyRested: () => false,
         },
     );
 
     assert.ok(patch);
+    assert.equal(patch.sleeping, false);
     assert.deepEqual(patch?.championVitals, { 1: { hp: 12 }, 2: { hp: 23 } });
 });
 
 test('buildSleepFramePatch preserves survival-time death state needed by Vi altar resurrection paths', () => {
     const state: SleepTestState = {
         sleeping: true,
+        movementCooldown: 0,
         pendingSensorEvents: [],
         pendingGeneratorSpawns: [],
         championVitals: { 1: { hp: 1 } },
@@ -217,7 +263,6 @@ test('buildSleepFramePatch preserves survival-time death state needed by Vi alta
                 pendingGeneratorSpawns: [],
             }),
             applyCombatTick: () => null,
-            isPartyRested: () => true,
         },
     );
 

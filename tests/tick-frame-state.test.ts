@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { processTickFrame } from '../src/engine/systems/tickFrameState.js';
 
 type TestState = {
+    level?: number;
+    position?: [number, number];
+    openPits?: Set<string>;
     optionsModalOpen: boolean;
     gamePhase: 'title' | 'exploration' | 'mirror_open' | 'endgame' | 'alternate_ending' | 'victory' | 'game_over';
     party: Array<{ id: number }>;
@@ -159,4 +162,40 @@ test('processTickFrame composes exploration patches and runs the post-transport 
     assert.equal(result.activeMirrorChampionId, null);
     assert.deepEqual(result.damageEvents, []);
     assert.deepEqual(result.activeFluxcages, []);
+});
+
+test('a delayed opening under a sleeping party resolves before waking and checks for a fatal landing', () => {
+    const state = createState({ sleeping: true, level: 1, position: [2, 3], openPits: new Set() });
+    const pits = new Set(['1,2,3']);
+    for (const fatal of [false, true]) {
+        const result = processTickFrame<TestState, object>(state, 0.01, 1000, {
+            ...inertDeps,
+            shouldEnterGameOver: ({ partySize }) => partySize === 0,
+            applySleepFrame: () => ({ openPits: pits, sleeping: true }),
+            applyImmediateTransportSquareEffects: (before, patch) => {
+                assert.equal(before.sleeping, true);
+                assert.equal(before.openPits?.size, 0);
+                assert.equal(patch.openPits, pits);
+                return {
+                    ...patch, level: 2, position: [4, 5],
+                    ...(fatal ? { party: [], deadChampions: { 1: {} } } : {}),
+                };
+            },
+        });
+        assert.equal(result.level, 2);
+        assert.deepEqual(result.position, [4, 5]);
+        assert.equal(result.sleeping, false);
+        assert.equal(result.gamePhase, fatal ? 'game_over' : undefined);
+    }
+});
+
+test('a distant pit or an unresolved fall leaves the sleeping party undisturbed', () => {
+    const state = createState({ sleeping: true, level: 1, position: [2, 3], openPits: new Set() });
+    for (const key of ['1,1,1', '1,2,3']) {
+        const result = processTickFrame<TestState, object>(state, 0.01, 1000, {
+            ...inertDeps,
+            applySleepFrame: () => ({ openPits: new Set([key]), sleeping: true }),
+        });
+        assert.equal(result.sleeping, true);
+    }
 });

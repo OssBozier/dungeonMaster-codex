@@ -120,7 +120,6 @@ test('applyProjectileCreatureHit damages a creature, drops loot on kill, and emi
                 creatureId,
                 ts: 1000,
             }),
-            buildLingeringPoisonCloud: () => null,
             buildActivePoisonCloud: () => {
                 throw new Error('no active cloud expected');
             },
@@ -200,7 +199,6 @@ test('applyProjectileCreatureHit keeps a thrown physical weapon on the creature 
                 creatureId,
                 ts: 1000,
             }),
-            buildLingeringPoisonCloud: () => null,
             buildActivePoisonCloud: () => {
                 throw new Error('no active cloud expected');
             },
@@ -274,7 +272,6 @@ test('applyProjectileCreatureHit normalizes surviving group cells after a kill',
                 creatureId,
                 ts: 1000,
             }),
-            buildLingeringPoisonCloud: () => null,
             buildActivePoisonCloud: () => {
                 throw new Error('no active cloud expected');
             },
@@ -355,7 +352,6 @@ test('applyProjectileCreatureHit stores a thrown physical weapon on missile-abso
                 creatureId,
                 ts: 1000,
             }),
-            buildLingeringPoisonCloud: () => null,
             buildActivePoisonCloud: () => {
                 throw new Error('no active cloud expected');
             },
@@ -425,7 +421,6 @@ test('applyProjectileCreatureHit handles disrupt_nonmaterial as an area hit on n
                 creatureId,
                 ts: 1000,
             }),
-            buildLingeringPoisonCloud: () => null,
             buildActivePoisonCloud: () => {
                 throw new Error('no poison cloud expected');
             },
@@ -442,7 +437,7 @@ test('applyProjectileCreatureHit handles disrupt_nonmaterial as an area hit on n
     assert.equal(result.spellVisualEvents[0]?.effect, 'disrupt_nonmaterial');
 });
 
-test('applyProjectileCreatureHit creates poison clouds from poison impacts and lingering explosions', () => {
+test('a poison flask deals physical damage now and schedules its full cloud for next tick', () => {
     const hit = createCreature({ currentHP: 20 });
     const result = applyProjectileCreatureHit(
         createProjectile({
@@ -491,15 +486,6 @@ test('applyProjectileCreatureHit creates poison clouds from poison impacts and l
                 creatureId,
                 ts: 1000,
             }),
-            buildLingeringPoisonCloud: (level, x, y, initialAttack, nextPulseGameTick, visualScale) => ({
-                id: 'linger-1',
-                level,
-                x,
-                y,
-                remainingAttack: initialAttack - 3,
-                nextPulseGameTick,
-                visualScale,
-            }),
             buildActivePoisonCloud: (level, x, y, attack, currentGameTick, visualScale) => ({
                 id: 'cloud-1',
                 level,
@@ -517,8 +503,9 @@ test('applyProjectileCreatureHit creates poison clouds from poison impacts and l
 
     assert.equal(result.activePoisonClouds.length, 1);
     assert.equal(result.damageEvents[0]?.creatureId, 'creature-1');
-    assert.equal(result.activePoisonClouds[0]?.remainingAttack, 5);
-    assert.equal(result.damageEvents[0]?.amount, 17);
+    assert.equal(result.activePoisonClouds[0]?.remainingAttack, 8);
+    assert.equal(result.activePoisonClouds[0]?.nextPulseGameTick, 11);
+    assert.equal(result.damageEvents[0]?.amount, 12);
     assert.equal(result.spellVisualEvents[0]?.effect, 'poison_cloud');
 });
 
@@ -566,7 +553,6 @@ test('applyProjectileCreatureHit scales direct spell impact by creature defense 
                 creatureId,
                 ts: 1000,
             }),
-            buildLingeringPoisonCloud: () => null,
             buildActivePoisonCloud: () => {
                 throw new Error('no poison cloud expected');
             },
@@ -628,7 +614,6 @@ test('applyProjectileCreatureHit applies the fire burst separately after direct 
                 creatureId,
                 ts: 1000,
             }),
-            buildLingeringPoisonCloud: () => null,
             buildActivePoisonCloud: () => {
                 throw new Error('no poison cloud expected');
             },

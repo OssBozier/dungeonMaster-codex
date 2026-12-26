@@ -194,3 +194,40 @@ test('normalizeGameStats preserves new hall-of-fame stat maps and level timing t
     assert.equal(normalized.exploration.currentLevelStartedAtTick, 456);
     assert.deepEqual(normalized.combat.damageTakenByCreature, { Mummy: 12, Screamer: 5 });
 });
+
+test('timer-only updates skip combat work while independent state changes are still counted', () => {
+    const before: Parameters<typeof buildGameStatsTransitionDelta>[0] = {
+        creatures: [],
+        championVitals: { 1: { hp: 40 } as never },
+        deadChampions: {},
+        damageEvents: [],
+        level: 0,
+        elapsedGameTimeTicks: 1,
+        gameStats: createInitialGameStats(1_000),
+    };
+    const tick = { ...before, elapsedGameTimeTicks: 2 };
+    const transition = (patch: Partial<typeof before>) =>
+        buildGameStatsTransitionDelta(before, { ...tick, ...patch }, 'melee');
+
+    assert.deepEqual(transition({}), {});
+    assert.equal(transition({ level: 1 }).exploration?.timeByLevelMs?.['0'], 480);
+    assert.deepEqual(transition({ deadChampions: { 1: {} } }).combat, { championsKilled: 1 });
+    assert.deepEqual(transition({ championVitals: { 1: { hp: 37 } as never } }).combat, {
+        damageTaken: { total: 3, melee: 3 },
+    });
+    assert.deepEqual(transition({ damageEvents: [{
+        id: 'hit_1', level: 0, target: 'champion', championId: 1, amount: 3, sourceName: 'Mummy', ts: 1_000,
+    }] }).combat, { damageTakenByCreature: { Mummy: 3 } });
+});
+
+test('creature damage still matches by id when creatures change order', () => {
+    const a = {
+        id: 'a', typeId: 6, mapIndex: 0, x: 1, y: 1, currentHP: 10, alive: true, cell: 'center' as const,
+    };
+    const b = { ...a, id: 'b', currentHP: 20 };
+    const before = { creatures: [a, b], championVitals: {}, deadChampions: {} };
+    const after = { ...before, creatures: [b, { ...a, currentHP: 5 }] };
+    assert.deepEqual(buildGameStatsTransitionDelta(before, after, 'magic').combat, {
+        damageDealt: { total: 5, magic: 5 },
+    });
+});

@@ -20,7 +20,7 @@ import {
 } from '../src/engine/systems/storeUiRuntime.js';
 
 test('store UI panel patches open and close the mirror, party sheet and options modal', () => {
-    assert.deepEqual(buildOpenMirrorPatch(7), {
+    assert.deepEqual(buildOpenMirrorPatch(7)({ party: [] }), {
         gamePhase: 'mirror_open',
         activeMirrorChampionId: 7,
     });
@@ -45,6 +45,21 @@ test('store UI panel patches open and close the mirror, party sheet and options 
     });
     assert.deepEqual(buildSetTutorialOverlayActivePatch(false), {
         tutorialOverlayActive: false,
+    });
+});
+
+test('only unrecruited champions with a free slot can open a mirror', () => {
+    const alive = { party: [{ id: 7 }] };
+    const fallen = { party: [], deadChampions: { 7: { id: 7 } } };
+    const full = { party: [1, 2, 3, 4].map(id => ({ id })) };
+    const fullWithBones = { ...fallen, party: full.party.slice(0, 3) };
+    for (const roster of [alive, fallen, full, fullWithBones]) {
+        assert.equal(buildOpenMirrorPatch(7)(roster), roster);
+    }
+    assert.equal(buildOpenMirrorPatch(8)(fullWithBones), fullWithBones);
+    assert.deepEqual(buildOpenMirrorPatch(8)(fallen), {
+        gamePhase: 'mirror_open',
+        activeMirrorChampionId: 8,
     });
 });
 

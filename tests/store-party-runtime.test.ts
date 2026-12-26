@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createEmptyChampionTemporaryXP } from '../src/data/skillProgression.js';
+import { createEmptyChampionTemporaryXP, normalizeChampionTemporaryXP } from '../src/data/skillProgression.js';
 import { createStorePartyRuntime } from '../src/engine/systems/storePartyRuntime.js';
 import type { Champion } from '../src/types/champion.js';
 import type { ChampionVitals } from '../src/engine/runtimeTypes.js';
@@ -180,6 +180,38 @@ test('store party runtime reuses survival and rested helpers through the extract
         }),
         true,
     );
+});
+
+test('temporary skill XP decays once per recovery event across sleep and waking', () => {
+    const runtime = createRuntime({
+        sleepSurvivalIntervalTicks: 16,
+        awakeSurvivalIntervalTicks: 64,
+        normalizeChampionTemporaryXP,
+    });
+    const xp = { ...createEmptyChampionTemporaryXP(), wizard: 5, parry: 1 };
+    const state = {
+        party: [createChampion(1)],
+        championVitals: { 1: createVitals() },
+        championEquipment: {},
+        championXP: {},
+        championTemporaryXP: { 1: xp },
+        elapsedGameTimeTicks: 0,
+        lastSurvivalEffectGameTick: 0,
+        freezeLifeRemainingTicks: 0,
+        lastPartyMoveGameTick: 0,
+        activePotionBoosts: [],
+    };
+    const first = runtime.advanceSurvivalTime(state, 15, { sleeping: true });
+    assert.equal(first.championTemporaryXP[1].wizard, 5);
+    const sleep = runtime.advanceSurvivalTime({ ...state, ...first }, 17, { sleeping: true });
+    assert.equal(sleep.championTemporaryXP[1].wizard, 3);
+    assert.equal(sleep.championTemporaryXP[1].parry, 0);
+    assert.equal(sleep.advancedMs, 17000);
+    const awake = runtime.advanceSurvivalTime({ ...state, ...sleep }, 31);
+    assert.equal(awake.championTemporaryXP[1].wizard, 3);
+    const last = runtime.advanceSurvivalTime({ ...state, ...awake }, 1);
+    assert.equal(last.championTemporaryXP[1].wizard, 2);
+    assert.equal(xp.wizard, 5);
 });
 
 test('store party runtime applies the original move-fatigue load factor', () => {

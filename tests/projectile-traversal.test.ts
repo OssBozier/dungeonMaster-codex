@@ -123,6 +123,8 @@ test('resolveProjectileTraversalStep turns blocked poison impacts into active cl
         assert.equal(result.activePoisonClouds.length, 1);
         assert.equal(result.activePoisonClouds[0]?.x, 2);
         assert.equal(result.activePoisonClouds[0]?.y, 2);
+        assert.equal(result.activePoisonClouds[0]?.nextPulseGameTick, 11);
+        assert.equal(result.activePoisonClouds[0]?.remainingAttack, 6);
         assert.equal(result.spellVisualEvents.length, 1);
         assert.equal(result.spellVisualEvents[0]?.kind, 'wall');
     }
@@ -154,7 +156,7 @@ test('resolveProjectileTraversalStep applies teleporter transport before later h
     }
 });
 
-test('resolveProjectileTraversalStep drops blocked physical projectiles on the square before a closed door', () => {
+test('resolveProjectileTraversalStep drops a physical projectile on the near side of the closed door square', () => {
     const door = { category: 'Door', doorType: 1, hasButton: false } as DoorObject;
     const result = resolveProjectileTraversalStep(
         createState({
@@ -188,7 +190,7 @@ test('resolveProjectileTraversalStep drops blocked physical projectiles on the s
     assert.equal(result.kind, 'consumed');
     if (result.kind === 'consumed') {
         assert.equal(result.floorItems.length, 1);
-        assert.equal(result.floorItems[0]?.x, 2);
+        assert.equal(result.floorItems[0]?.x, 3);
         assert.equal(result.floorItems[0]?.y, 2);
         assert.equal(result.floorItems[0]?.tilePos, 'West');
     }
@@ -235,7 +237,7 @@ test('resolveProjectileTraversalStep treats metadata-less closed doors as solid 
     assert.equal(result.kind, 'consumed');
     if (result.kind === 'consumed') {
         assert.equal(result.floorItems.length, 1);
-        assert.equal(result.floorItems[0]?.x, 2);
+        assert.equal(result.floorItems[0]?.x, 1);
         assert.equal(result.floorItems[0]?.y, 0);
         assert.equal(result.floorItems[0]?.tilePos, 'East');
     }

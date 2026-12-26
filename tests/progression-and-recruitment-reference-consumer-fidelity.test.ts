@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { Champion } from '../src/types/champion.js';
 import type { ChampionEquipment, FloorItem } from '../src/types/game.js';
+import { getChampions } from '../src/data/champions.js';
+import { preloadDungeonBootstrapData } from '../src/data/dungeonData.js';
 import {
     ORIGINAL_CHAMPION_LEVEL_UP,
     ORIGINAL_CHAMPION_LEVEL_THRESHOLDS,
@@ -66,14 +68,6 @@ type OriginalMirrorRecruitmentRuntime = {
         };
         reincarnate: {
             resetSkills: boolean;
-            preserveLuckBeforeBonusRolls: boolean;
-            reducedStatFloor: number;
-            reducedStats: Array<'strength' | 'dexterity' | 'wisdom' | 'vitality' | 'antiMagic' | 'antiFire'>;
-            poolHalving: {
-                healthMin: number;
-                staminaMin: number;
-                manaMin: number;
-            };
             bonusRolls: number;
             bonusStats: Array<'luck' | 'strength' | 'dexterity' | 'wisdom' | 'vitality' | 'antiMagic' | 'antiFire'>;
         };
@@ -257,34 +251,31 @@ test('mirror recruitment runtime reference module stays aligned with the package
     assert.deepEqual(ORIGINAL_VI_ALTAR_RESURRECTION_RULES, reference.viAltarResurrection);
 });
 
-test('reincarnated champions follow the documented reduction and bonus-roll rules', () => {
-    const champion = createChampion();
-    const reference = readMirrorRecruitmentReference();
-    const sequence = [0, 1, 2, 3, 4, 5, 6, 0, 1, 2, 3, 4];
-    let index = 0;
-    const result = createReincarnatedChampion(champion, (max) => {
-        const next = sequence[index] ?? 0;
-        index += 1;
-        return next % max;
-    });
+test('all 24 ST 1.2 champions use the shared mirror bonus rolls without the CSB penalties', async () => {
+    await preloadDungeonBootstrapData();
+    const champions = getChampions();
+    const { bonusRolls, bonusStats } = readMirrorRecruitmentReference().mirrorRecruitment.reincarnate;
+    assert.equal(champions.length, 24);
+    assert.equal(bonusRolls, 12);
+    assert.deepEqual(bonusStats, ['luck', 'strength', 'dexterity', 'wisdom', 'vitality', 'antiMagic', 'antiFire']);
 
-    for (const statKey of reference.mirrorRecruitment.reincarnate.reducedStats) {
-        assert.equal(
-            result[statKey] >= reference.mirrorRecruitment.reincarnate.reducedStatFloor,
-            true,
-            `${statKey} dropped below documented reincarnate floor`,
-        );
+    for (const champion of champions) {
+        // Every roll can select the same attribute, including luck.
+        const selected = champion.id % bonusStats.length;
+        const result = createReincarnatedChampion(champion, () => selected);
+        assert.equal(result.health, champion.health, champion.name);
+        assert.equal(result.stamina, champion.stamina, champion.name);
+        assert.equal(result.mana, champion.mana, champion.name);
+        for (const [index, stat] of bonusStats.entries()) {
+            assert.equal(result[stat], champion[stat] + (index === selected ? bonusRolls : 0), `${champion.name} ${stat}`);
+        }
+        assert.deepEqual(result.skills, {
+            fighter: [0, 0, 0, 0],
+            ninja: [0, 0, 0, 0],
+            priest: [0, 0, 0, 0],
+            wizard: [0, 0, 0, 0],
+        });
     }
-
-    assert.equal(result.health, Math.max(reference.mirrorRecruitment.reincarnate.poolHalving.healthMin, champion.health >> 1));
-    assert.equal(result.stamina, Math.max(reference.mirrorRecruitment.reincarnate.poolHalving.staminaMin, champion.stamina >> 1));
-    assert.equal(result.mana, Math.max(reference.mirrorRecruitment.reincarnate.poolHalving.manaMin, champion.mana >> 1));
-    assert.deepEqual(result.skills, {
-        fighter: [0, 0, 0, 0],
-        ninja: [0, 0, 0, 0],
-        priest: [0, 0, 0, 0],
-        wizard: [0, 0, 0, 0],
-    });
 });
 
 test('mirror add-to-party runtime keeps resurrect and reincarnate XP seeding distinct', () => {

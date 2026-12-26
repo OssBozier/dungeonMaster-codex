@@ -78,6 +78,10 @@ test('reference-sensitive Hall starters still land on the expected equipment slo
     assertSlot(zed, 'legs', 'Blue Pants');
     assertSlot(zed, 'feet', 'Hosen');
     assertSlot(zed, 'rightHand', 'Torch');
+    assert.equal(zed.equipment.rightHand?.actionCharges, 15);
+    const tiggy = buildChampionStarterLoadout(18);
+    assertSlot(tiggy, 'rightHand', 'Wand');
+    assert.equal(tiggy.equipment.rightHand?.actionCharges, 15);
 
     const mophus = buildChampionStarterLoadout(8);
     assertSlot(mophus, 'torso', 'Robe (Body)');

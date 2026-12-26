@@ -203,7 +203,7 @@ test('buildChampionSheetStatusBadges surfaces positive and negative champion sta
     ]);
 });
 
-test('buildChampionSheetFrontWallContext resolves fountain, altar, wall mechanisms, and dismissal gating', () => {
+test('buildChampionSheetFrontWallContext resolves fountain, altar and wall mechanisms', () => {
     const wallTile = createTile('Wall');
     const frontMechanism: TestMechanism = { trigger: 'alcove' };
 
@@ -211,7 +211,6 @@ test('buildChampionSheetFrontWallContext resolves fountain, altar, wall mechanis
         level: 0,
         position: [5, 5],
         direction: 'NORTH',
-        firedSensors: new Set(),
         getTileAt: (_level, tileX, tileY) => (tileX === 5 && tileY === 4 ? wallTile : undefined),
         hasEffectiveOriginalWallOverlayAt: (_level, tileX, tileY, face, overlayName) =>
             tileX === 5 && tileY === 4 && face === 'South' && overlayName === 'Fountain',
@@ -224,14 +223,12 @@ test('buildChampionSheetFrontWallContext resolves fountain, altar, wall mechanis
         facingFountain: true,
         facingAltar: false,
         frontWallItemMechanism: frontMechanism,
-        canDismissChampion: true,
     });
 
-    const blockedDismiss = buildChampionSheetFrontWallContext<TestMechanism>({
+    const altarContext = buildChampionSheetFrontWallContext<TestMechanism>({
         level: 0,
         position: [1, 1],
         direction: 'EAST',
-        firedSensors: new Set(['0_64']),
         getTileAt: () => wallTile,
         hasEffectiveOriginalWallOverlayAt: () => false,
         isAltarWallFace: () => true,
@@ -239,9 +236,8 @@ test('buildChampionSheetFrontWallContext resolves fountain, altar, wall mechanis
         isFrontWallMechanism: () => true,
     });
 
-    assert.equal(blockedDismiss.facingAltar, true);
-    assert.equal(blockedDismiss.frontWallItemMechanism, null);
-    assert.equal(blockedDismiss.canDismissChampion, false);
+    assert.equal(altarContext.facingAltar, true);
+    assert.equal(altarContext.frontWallItemMechanism, null);
 });
 
 test('buildChampionSheetFrontWallContext keeps fountain interaction when the front tile lookup is temporarily unavailable', () => {
@@ -249,7 +245,6 @@ test('buildChampionSheetFrontWallContext keeps fountain interaction when the fro
         level: 1,
         position: [7, 5],
         direction: 'WEST',
-        firedSensors: new Set(),
         getTileAt: () => undefined,
         hasEffectiveOriginalWallOverlayAt: (_level, tileX, tileY, face, overlayName) =>
             tileX === 4 && tileY === 7 && face === 'East' && overlayName === 'Fountain',
@@ -271,7 +266,6 @@ test('buildChampionSheetFrontWallContext returns wall-button mechanisms when the
         level: 10,
         position: [24, 20],
         direction: 'EAST',
-        firedSensors: new Set(),
         getTileAt: (_level, tileX, tileY) => (tileX === 21 && tileY === 24 ? wallTile : undefined),
         hasEffectiveOriginalWallOverlayAt: () => false,
         isAltarWallFace: () => false,

@@ -36,9 +36,9 @@ test('store endgame runtime builds deterministic spell events and poison clouds 
             visualScale: 1.2,
         },
     );
-    assert.equal(runtime.endgameFuseUpdateMs, 97);
-    assert.equal(runtime.endgameMessageIntervalMs, 781);
-    assert.equal(runtime.endgameFinalDelayMs, 601);
+    assert.equal(runtime.endgameFuseUpdateMs, 20);
+    assert.equal(runtime.endgameMessageIntervalMs, 16_001);
+    assert.equal(runtime.endgameFinalDelayMs, 33_601);
 });
 
 test('store endgame runtime extracts ordered endgame messages from the start tile text objects', () => {

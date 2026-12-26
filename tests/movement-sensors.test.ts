@@ -210,7 +210,7 @@ test('triggerFloorSensors clears hold effects when a type 3 party plate is left'
     assert.deepEqual([...result.sensorChanges.openDoors!], []);
 });
 
-test('triggerFloorSensors inverts revert Set sensors between enter and leave for creature plates', () => {
+test('ST inverted creature Set plates only fire on release, unlike Hold plates', () => {
     const sensor = createSensor({ type: 2, action: 'Set', revert: true });
     const enterActions: string[] = [];
     const leaveActions: string[] = [];
@@ -262,7 +262,7 @@ test('triggerFloorSensors inverts revert Set sensors between enter and leave for
         [],
     );
 
-    assert.deepEqual(enterActions, ['Clear']);
+    assert.deepEqual(enterActions, []);
     assert.deepEqual(leaveActions, ['Set']);
     assert.deepEqual([...leave.sensorChanges.openDoors!], ['0,4,6']);
 });

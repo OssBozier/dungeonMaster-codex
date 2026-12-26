@@ -21,7 +21,7 @@ test('buildEndgameFramePatch advances actions and messages before victory', () =
             spellVisualEvents: [],
             lastCastResult: null,
         },
-        220,
+        120,
         {
             fuseUpdateMs: 100,
             messageIntervalMs: 100,

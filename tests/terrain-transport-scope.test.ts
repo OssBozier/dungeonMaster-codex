@@ -1,5 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { getChampionById } from '../src/data/champions.js';
+import { preloadDungeonData } from '../src/data/dungeonData.js';
+import { preloadGameDbData } from '../src/data/gameDbData.js';
+import { getGameMap } from '../src/data/mapLoader.js';
+import { getOriginalTeleporterRuntime } from '../src/data/originalTeleporters.js';
+import { readPersistedSave } from '../src/engine/saveGame.js';
+import { resetExternalCreatureRuntimeState } from '../src/engine/systems/storeCreatureRuntime.js';
 import type { GameTile, TeleporterObject } from '../src/types/game.js';
 import {
     resolveCreatureTeleporterTransport,
@@ -100,4 +107,92 @@ test('resolveCreatureTeleporterTransport ignores an item-only teleporter for cre
         direction: 'EAST',
         cell: 'frontLeft',
     });
+});
+
+test('ST 1.2 map 1 (18,21) transports only creatures one square east', async () => {
+    await preloadDungeonData();
+    const deps = {
+        getTile: (map: number, x: number, y: number) => getGameMap(map).tiles[y]?.[x],
+        getOriginalTeleporterRuntime,
+        getCreatureWariness: () => 0,
+    };
+    // DUNGEON.DAT 0x22b3. DEFS.H 982 and MOVE.C 327–330 give scope 1 to groups only.
+    const tile = deps.getTile(1, 18, 21);
+    assert.equal(tile.type, 'Teleporter');
+    assert.equal(tile.open, true);
+    assert.equal(tile.visible, false);
+    const state = { openTeleporters: new Set(['1,21,18']) };
+    const source = { level: 1, x: 18, y: 21, direction: 'WEST' };
+    for (const kind of ['party', 'item'] as const) {
+        assert.deepEqual(resolveProjectileTeleporterTransport(state, 1, 18, 21, 'WEST', deps, kind), source);
+    }
+    assert.deepEqual(resolveCreatureTeleporterTransport(state, 1, 18, 21, 'WEST', 'frontLeft', 1, deps), {
+        ...source, x: 19, cell: 'frontLeft',
+    });
+});
+
+test('the party can leave the level 1 gold-key room via the hidden creature barrier', async (t) => {
+    await Promise.all([preloadDungeonData(), preloadGameDbData()]);
+    const { useStore } = await import('../src/engine/gameplayStore.js');
+    const snapshot = useStore.getState();
+    t.after(() => {
+        useStore.setState(snapshot, true);
+        resetExternalCreatureRuntimeState();
+    });
+    useStore.getState().enterDungeon();
+    const champion = getChampionById(1);
+    assert.ok(champion);
+    useStore.getState().addToParty(champion);
+    useStore.setState({
+        level: 1, position: [22, 18], direction: 'NORTH',
+        openDoors: new Set(), creatures: [], footprintsUntil: Date.now() + 60_000,
+    });
+    assert.ok(useStore.getState().openTeleporters.has('1,21,18'));
+    const steps = [
+        ['moveForward', 21, 18], ['strafeRight', 21, 19],
+        ['strafeLeft', 21, 18], ['moveBackward', 22, 18],
+    ] as const;
+    for (const [command, y, x] of steps) {
+        useStore.setState({ movementCooldown: 0 });
+        useStore.getState()[command]();
+        const state = useStore.getState();
+        assert.deepEqual(state.position, [y, x]);
+        assert.equal(state.direction, 'NORTH');
+        assert.equal(state.openDoors.has('1,20,18'), false);
+        assert.equal(state.footprintHistory.at(-1)?.x, x);
+        assert.equal(state.footprintHistory.at(-1)?.y, y);
+    }
+});
+
+test('store reload restores the level 1 creature barrier and preserves level 5 switch states', async (t) => {
+    await Promise.all([preloadDungeonData(), preloadGameDbData()]);
+    const { useStore } = await import('../src/engine/gameplayStore.js');
+    const snapshot = useStore.getState();
+    const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    const slots = new Map<string, string>();
+    const localStorage = {
+        getItem: (key: string) => slots.get(key) ?? null,
+        setItem: (key: string, value: string) => slots.set(key, value),
+    };
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: { localStorage } });
+    t.after(() => {
+        useStore.setState(snapshot, true);
+        resetExternalCreatureRuntimeState();
+        if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+        else Reflect.deleteProperty(globalThis, 'window');
+    });
+    useStore.getState().enterDungeon();
+    const active = new Set(useStore.getState().openTeleporters);
+    active.delete('5,5,18');
+    active.add('5,6,19');
+    useStore.setState({ openTeleporters: active });
+    assert.ok(useStore.getState().saveGame());
+    const saved = readPersistedSave();
+    assert.ok(saved);
+    assert.equal(JSON.parse(saved).openTeleporters.includes('1,21,18'), false);
+    assert.ok(active.has('1,21,18'));
+    useStore.setState({ openTeleporters: new Set() });
+    assert.ok(useStore.getState().loadGame());
+    assert.deepEqual(useStore.getState().openTeleporters, active);
+    assert.equal(readPersistedSave(), saved);
 });

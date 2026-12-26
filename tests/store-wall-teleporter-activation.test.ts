@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { FloorItem } from '../src/types/game.js';
 import { preloadDungeonData } from '../src/data/dungeonData.js';
 import { getGameMap } from '../src/data/mapLoader.js';
 import {
@@ -730,6 +731,11 @@ test('level 3 gold coin wall slot opens the creature-only teleporter from the or
         );
 
         assert.equal(didUse, true);
+        assert.equal(useStore.getState().openTeleporters.has('3,15,23'), false);
+        assert.deepEqual(useStore.getState().pendingSensorEvents, [
+            { level: 3, sensorIndex: 114, remaining: 0.24, actionOverride: 'Set' },
+        ]);
+        useStore.getState().tickFrame(0.24, Date.now());
         assert.equal(useStore.getState().openTeleporters.has('3,15,23'), true);
     } finally {
         useStore.setState(initialState, true);
@@ -782,66 +788,181 @@ test('level 5 solid-key wall face resolves the full original multi-lock sequence
         const afterUse = useStore.getState();
         assert.equal(afterUse.firedSensors.has('5_413'), true);
         assert.equal(afterUse.firedSensors.has('5_404'), true);
-        assert.equal(afterUse.openDoors.has('5,8,19'), true);
+        assert.equal(afterUse.openDoors.has('5,8,19'), false);
+        assert.equal(afterUse.openTeleporters.has('5,5,18'), true);
         assert.equal(afterUse.championInventories[1]?.length ?? 0, 0);
+        assert.deepEqual(afterUse.pendingSensorEvents, [
+            { level: 5, sensorIndex: 413, remaining: 0.24, actionOverride: 'Clear' },
+            { level: 5, sensorIndex: 404, remaining: 0.24, actionOverride: 'Set' },
+        ]);
+        afterUse.tickFrame(0.12, Date.now());
+        assert.equal(useStore.getState().openDoors.has('5,8,19'), false);
+        assert.equal(useStore.getState().openTeleporters.has('5,5,18'), true);
+        // The once-only sensors are spent immediately. Save repair must not
+        // force their targets into the final state while their events are queued.
+        const { buildPersistedSaveData, hydratePersistedGameState } = await import('../src/engine/systems/persistence.js');
+        const saved = buildPersistedSaveData(useStore.getState(), {
+            creatureTimers: new Map(), creatureAttackWindows: new Map(), creatureConfusedUntil: new Map(),
+            creatureFluxcageUntil: new Map(), creatureFrightenedUntil: new Map(), creatureLastSeenPartyPos: new Map(),
+        });
+        const restored = hydratePersistedGameState(JSON.parse(JSON.stringify(saved)));
+        assert.deepEqual(restored.pendingSensorEvents, useStore.getState().pendingSensorEvents);
+        assert.equal(restored.openDoors.has('5,8,19'), false);
+        assert.equal(restored.openTeleporters.has('5,5,18'), true);
+        useStore.getState().tickFrame(0.12, Date.now());
+        assert.equal(useStore.getState().openDoors.has('5,8,19'), true);
+        assert.equal(useStore.getState().openTeleporters.has('5,5,18'), false);
+        assert.deepEqual(useStore.getState().pendingSensorEvents, []);
     } finally {
         useStore.setState(initialState, true);
     }
 });
 
-test('level 5 solid-key wall face clears both linked teleporters and opens the door in one use', async () => {
+test('the level 10 Iron Key consumes immediately and opens its door after fifteen ticks', async () => {
     await preloadDungeonData();
     const { useStore } = await import('../src/engine/store.js');
     const initialState = enterDungeonForTest(useStore);
-
+    const state = useStore.getState;
     try {
-        useStore.getState().goToLevel(5, [8, 20], 'SOUTH');
-
-        const solidKey = {
-            id: 'test-solid-key',
-            category: 'Misc',
-            typeId: 11,
-            rawName: 'Solid Key',
-            mapIndex: 5,
-            x: 20,
-            y: 8,
-            tilePos: 'North',
-        } as const;
-
+        state().goToLevel(10, [6, 9], 'NORTH');
+        const key = state().floorItems.find(item => item.mapIndex === 10 && item.rawName === 'Iron Key');
+        assert.ok(key);
         useStore.setState({
-            gamePhase: 'exploration',
-            paused: false,
-            sleeping: false,
-            optionsModalOpen: false,
-            movementCooldown: 0,
-            position: [8, 20],
-            direction: 'SOUTH',
-            championInventories: { 1: [solidKey] },
-            championEquipment: { 1: {} },
-            openTeleporters: new Set([
-                ...useStore.getState().openTeleporters,
-                '5,4,21',
-                '5,6,21',
-            ]),
-            pendingSensorEvents: [],
-            damageEvents: [],
-            spellVisualEvents: [],
-            activeFloorDrag: null,
-            lastMonsterAttackDebug: null,
+            gamePhase: 'exploration', paused: false, sleeping: false, optionsModalOpen: false,
+            position: [6, 9], direction: 'NORTH', movementCooldown: 0, pendingSensorEvents: [],
+            championInventories: { 1: [key] }, championEquipment: { 1: {} },
+            floorItems: state().floorItems.filter(item => item.id !== key.id),
         });
+        assert.ok(withAudioStub(() => state().useItemOnFrontWall(1, key.id, 'inventory')));
+        assert.equal(state().championInventories[1]?.length, 0);
+        assert.equal(state().firedSensors.has('10_221'), true);
+        assert.equal(state().openDoors.has('10,6,10'), false);
+        const now = Date.now();
+        for (let tick = 1; tick <= 15; tick++) {
+            state().tickFrame(0.24, now + tick * 240);
+            assert.equal(state().openDoors.has('10,6,10'), tick === 15, 'tick ' + tick);
+        }
+    } finally {
+        useStore.setState(initialState, true);
+    }
+});
 
-        const usedKey = withAudioStub(() =>
-            useStore.getState().useItemOnFrontWall(1, solidKey.id, 'inventory'),
-        );
-        assert.equal(usedKey, true);
+for (const unlockTick of [4, 7]) {
+    test(`Atari level 5 Solid Key stops the boulder when used at tick ${unlockTick}`, async () => {
+        await preloadDungeonData();
+        const { getChampions } = await import('../src/data/champions.js');
+        const { createChampionVitals } = await import('../src/engine/systems/storeChampionRuntime.js');
+        const { useStore } = await import('../src/engine/store.js');
+        const initialState = enterDungeonForTest(useStore);
+        const state = useStore.getState;
+        try {
+            const champion = getChampions().find(c => c.id === 1)!;
+            state().goToLevel(5, [8, 21], 'EAST');
+            useStore.setState({
+                gamePhase: 'exploration', paused: false, sleeping: false, optionsModalOpen: false,
+                position: [8, 21], direction: 'EAST', movementCooldown: 0, pendingSensorEvents: [],
+                creatures: [], activeFloorDrag: null, championInventories: { 1: [] }, championEquipment: { 1: {} },
+                party: [champion],
+                championVitals: { 1: createChampionVitals(champion, champion.health, champion.stamina, champion.mana) },
+            });
+            const findItem = (x: number, y: number) => state().floorItems.find(item =>
+                item.mapIndex === 5 && item.x === x && item.y === y,
+            );
+            const boulder = findItem(19, 6);
+            const key = findItem(20, 3);
+            assert.ok(boulder && key && key.rawName === 'Solid Key');
+            withAudioStub(() => state().moveForward());
+            const start = Date.now();
+            const tick = (n: number) => state().tickFrame(0.24, start + n * 240);
+            for (let n = 1; n <= unlockTick; n++) tick(n);
+            const padsOpen = unlockTick === 7;
+            assert.equal(findItem(19, padsOpen ? 5 : 4)?.id, boulder.id);
+            assert.equal(state().openTeleporters.has('5,4,21'), padsOpen);
+            assert.equal(state().openTeleporters.has('5,6,21'), padsOpen);
 
-        const afterUse = useStore.getState();
-        assert.equal(afterUse.openTeleporters.has('5,4,21'), false);
-        assert.equal(afterUse.openTeleporters.has('5,6,21'), false);
-        assert.equal(afterUse.firedSensors.has('5_413'), true);
-        assert.equal(afterUse.firedSensors.has('5_404'), true);
-        assert.equal(afterUse.openDoors.has('5,8,19'), true);
-        assert.equal(afterUse.championInventories[1]?.length ?? 0, 0);
+            // Skip the walk to and from the key, keeping the circuit's live queue.
+            useStore.setState({ position: [3, 20], movementCooldown: 0 });
+            assert.ok(withAudioStub(() => state().pickupItemToChampion(key.id, 1)));
+            useStore.setState({ position: [8, 20], direction: 'SOUTH' });
+            assert.ok(withAudioStub(() => state().useItemOnFrontWall(1, key.id, 'inventory')));
+            assert.equal(state().championInventories[1]?.length, 0);
+            assert.equal(state().openTeleporters.has('5,5,18'), true);
+            assert.equal(state().openDoors.has('5,8,19'), false);
+            for (let n = unlockTick + 1; n <= 19; n++) {
+                tick(n);
+                assert.equal(state().openTeleporters.has('5,5,18'), false);
+                assert.equal(state().openDoors.has('5,8,19'), true);
+                // A pending pulse still runs. The return link then catches the boulder.
+                const pulse = n >= 7 && n < 10;
+                assert.equal(state().openTeleporters.has('5,4,21'), pulse, 'north gate tick ' + n);
+                assert.equal(state().openTeleporters.has('5,6,21'), pulse, 'south gate tick ' + n);
+                if (n >= 10) assert.equal(findItem(18, 5)?.id, boulder.id);
+            }
+            assert.deepEqual(state().pendingSensorEvents, []);
+        } finally {
+            useStore.setState(initialState, true);
+        }
+    });
+}
+
+test('Atari level 5 pressure plate starts the hidden boulder and pulses both visible teleporters', async () => {
+    await preloadDungeonData();
+    const { useStore } = await import('../src/engine/store.js');
+    const initialState = enterDungeonForTest(useStore);
+    try {
+        useStore.getState().goToLevel(5, [8, 21], 'EAST');
+        useStore.setState({
+            gamePhase: 'exploration', paused: false, sleeping: false, optionsModalOpen: false,
+            position: [8, 21], direction: 'EAST', movementCooldown: 0, pendingSensorEvents: [],
+            creatures: [], activeFloorDrag: null,
+        });
+        const state = useStore.getState;
+        const boulder = state().floorItems.find(item => item.mapIndex === 5 && item.x === 19 && item.y === 6);
+        assert.ok(boulder);
+        assert.equal(boulder.rawName, 'Boulder');
+        assert.equal(boulder.tilePos, 'West');
+        assert.equal(state().openTeleporters.has('5,5,18'), true);
+        assert.equal(state().openTeleporters.has('5,6,19'), false);
+        withAudioStub(() => state().moveForward());
+        assert.deepEqual(state().position, [8, 22]);
+        assert.deepEqual(state().pendingSensorEvents, [
+            { level: 5, sensorIndex: 400, remaining: 0.24, actionOverride: 'Set' },
+        ]);
+        const start = Date.now();
+        for (let tick = 1; tick <= 16; tick++) {
+            state().tickFrame(0.24, start + 240 * tick);
+            const item: FloorItem | undefined = state().floorItems.find(entry => entry.id === boulder.id);
+            const expectedY = Math.floor((tick - 1) / 3) % 2 === 0 ? 5 : 4;
+            assert.deepEqual([item?.mapIndex, item?.x, item?.y], [5, 19, expectedY], 'boulder tick ' + tick);
+            const open = (tick >= 7 && tick <= 9) || (tick >= 13 && tick <= 15);
+            assert.equal(state().openTeleporters.has('5,4,21'), open, 'north gate tick ' + tick);
+            assert.equal(state().openTeleporters.has('5,6,21'), open, 'south gate tick ' + tick);
+        }
+    } finally {
+        useStore.setState(initialState, true);
+    }
+});
+
+test('Atari level 7 button 565 toggles its trick wall on successive activations', async () => {
+    await preloadDungeonData();
+    const { useStore } = await import('../src/engine/store.js');
+    const initialState = enterDungeonForTest(useStore);
+    try {
+        useStore.getState().goToLevel(7, [5, 0], 'NORTH');
+        useStore.setState({
+            gamePhase: 'exploration', paused: false, sleeping: false, optionsModalOpen: false,
+            position: [5, 0], direction: 'NORTH', movementCooldown: 0, pendingSensorEvents: [],
+        });
+        const state = useStore.getState;
+        assert.equal(state().openWalls.has('7,6,1'), false);
+        for (const expected of [true, false]) {
+            withAudioStub(() => state().activateWallSensor(7, 0, 4, 565));
+            assert.deepEqual(state().pendingSensorEvents, [
+                { level: 7, sensorIndex: 565, remaining: 1.68, actionOverride: 'Toggle' },
+            ]);
+            state().tickFrame(1.68, Date.now());
+            assert.equal(state().openWalls.has('7,6,1'), expected);
+        }
     } finally {
         useStore.setState(initialState, true);
     }

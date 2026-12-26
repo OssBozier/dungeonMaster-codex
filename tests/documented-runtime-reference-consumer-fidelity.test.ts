@@ -15,7 +15,6 @@ import {
     isOriginalPouchCarriableItem,
 } from '../src/data/originalItemRules.js';
 import {
-    MISC_TYPES,
     getSourceItemAllowedSlotsMask,
     resolveItemName,
 } from '../src/data/items.js';
@@ -261,7 +260,7 @@ test('skill progression runtime mapping stays aligned with the canonical documen
     }
 });
 
-test('door runtime logic stays aligned with the documented pouch and key pass-through item rules', () => {
+test('ST 1.2 allows all pouch keys through a grate, unlike the archived key exception', () => {
     const reference = readJson<OriginalItemRulesRuntime>(ORIGINAL_ITEM_RULES_PATH);
     assert.deepEqual(ORIGINAL_CARRY_LOCATION_BITS, reference.carryLocationBits);
     assert.deepEqual(ORIGINAL_CARRY_LOCATION_TO_RUNTIME_SLOTS, reference.carryLocationToRuntimeSlots);
@@ -285,18 +284,14 @@ test('door runtime logic stays aligned with the documented pouch and key pass-th
         'pouch-carryable non-key items should remain passable through grates',
     );
 
-    const pouchKeyTypeId = Object.keys(MISC_TYPES)
-        .map(Number)
-        .find((typeId) => MISC_TYPES[typeId]?.key && hasOriginalCarryLocation(getSourceItemAllowedSlotsMask('Misc', typeId), 'Pouch'));
-    assert.ok(pouchKeyTypeId !== undefined, 'expected at least one pouch-carryable key-like misc item');
-
-    const pouchKey = createItem('Misc', pouchKeyTypeId!);
-    assert.equal(isOriginalPouchCarriableItem(pouchKey), true);
-    assert.equal(
-        doorBlocksThrownPhysicalItem(grateDoorType, pouchKey),
-        true,
-        'key-like items should remain blocked by the grate pass-through exception',
-    );
+    for (let type = 8; type <= 24; type++) {
+        const item = createItem('Misc', type);
+        assert.equal(isOriginalPouchCarriableItem(item), true);
+        assert.equal(doorBlocksThrownPhysicalItem(grateDoorType, item), false, 'grate / Misc ' + type);
+        assert.equal(doorBlocksThrownPhysicalItem(1, item), true, 'wood / Misc ' + type);
+        assert.equal(doorBlocksThrownPhysicalItem(2, item), true, 'iron / Misc ' + type);
+    }
+    assert.equal(doorBlocksThrownPhysicalItem(grateDoorType, createItem('Misc', 25)), true, 'boulder');
 });
 
 test('magic runtime stays aligned with the documented power rune constants and mana-cost rule', () => {

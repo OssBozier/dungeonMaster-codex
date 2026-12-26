@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Champion } from '../src/types/champion.js';
 import type { FloorItem } from '../src/types/game.js';
+import { preloadDungeonMapData } from '../src/data/dungeonData.js';
 import { getGameMap } from '../src/data/mapLoader.js';
+import { preloadOriginalWallOverlayMapData } from '../src/data/originalWallOverlayData.js';
 import {
     buildViAltarResurrectionPatch,
     createReincarnatedChampion,
@@ -54,46 +56,35 @@ function createBonesItem(id: string, championId: number): FloorItem {
     };
 }
 
-test('createReincarnatedChampion halves core pools, clears skills and redistributes bonuses', () => {
+test('Atari ST 1.2 reincarnation preserves pools, clears skills and adds twelve points including luck', () => {
     const champion = createChampion(1, 'Tiggy');
+    const original = structuredClone(champion);
     const sequence = [0, 1, 2, 3, 4, 5, 6, 0, 1, 2, 3, 4];
     let index = 0;
 
     const result = createReincarnatedChampion(champion, (max) => {
-        const next = sequence[index] ?? 0;
-        index += 1;
-        return next % max;
+        assert.equal(max, 7);
+        return sequence[index++];
     });
 
-    assert.equal(result.health, 48);
-    assert.equal(result.stamina, 42);
-    assert.equal(result.mana, 26);
-    assert.deepEqual(result.skills, {
-        fighter: [0, 0, 0, 0],
-        ninja: [0, 0, 0, 0],
-        priest: [0, 0, 0, 0],
-        wizard: [0, 0, 0, 0],
+    assert.equal(index, 12);
+    assert.deepEqual(champion, original);
+    assert.deepEqual(result, {
+        ...original,
+        luck: 13,
+        strength: 62,
+        dexterity: 60,
+        wisdom: 74,
+        vitality: 65,
+        antiMagic: 48,
+        antiFire: 50,
+        skills: {
+            fighter: [0, 0, 0, 0],
+            ninja: [0, 0, 0, 0],
+            priest: [0, 0, 0, 0],
+            wizard: [0, 0, 0, 0],
+        },
     });
-    assert.deepEqual(
-        {
-            luck: result.luck,
-            strength: result.strength,
-            dexterity: result.dexterity,
-            wisdom: result.wisdom,
-            vitality: result.vitality,
-            antiMagic: result.antiMagic,
-            antiFire: result.antiFire,
-        },
-        {
-            luck: 13,
-            strength: 55,
-            dexterity: 53,
-            wisdom: 65,
-            vitality: 58,
-            antiMagic: 43,
-            antiFire: 44,
-        },
-    );
 });
 
 test('createViAltarRevivedChampion applies the altar health reduction floor', () => {
@@ -102,7 +93,8 @@ test('createViAltarRevivedChampion applies the altar health reduction floor', ()
     assert.equal(createViAltarRevivedChampion({ ...champion, health: 20 }).health, 25);
 });
 
-test('level 2 vi altar is detected from the actual wall overlay, not the nearby inscription', () => {
+test('level 2 vi altar is detected from the actual wall overlay, not the nearby inscription', async () => {
+    await Promise.all([preloadDungeonMapData(2), preloadOriginalWallOverlayMapData(2)]);
     const map = getGameMap(2);
     const getTile = (level: number, x: number, y: number) =>
         getGameMap(level).tiles[y]?.[x];

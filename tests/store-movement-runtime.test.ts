@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createStoreMovementRuntime } from '../src/engine/systems/storeMovementRuntime.js';
+import { applyOpenedPitEffects } from '../src/engine/systems/openedPitSquares.js';
+import { ageTimedEffectsState } from '../src/engine/systems/timedEffectsState.js';
 import type { Champion } from '../src/types/champion.js';
 import type { ChampionEquipment, CreatureInstance, FloorItem } from '../src/types/game.js';
 import type {
@@ -97,7 +99,7 @@ function createState(): TestState {
     };
 }
 
-function createRuntime() {
+function createRuntime(pitDeps?: Parameters<typeof applyOpenedPitEffects>[2]) {
     return createStoreMovementRuntime<TestState, { snapshot: true }, { kind: 'wall-push' }, { id: string }>({
         applyPartyMoveFatigue: () => null,
         isPartyStepBlockedByCreature: () => false,
@@ -112,14 +114,14 @@ function createRuntime() {
         buildPartyDamageDeps: () => ({
             applyFrontRowWallBumpDamage: (_state, championVitals) => ({ championVitals }),
         }),
-        applyOpenedPitEffects: (state) => ({
+        applyOpenedPitEffects: (state, keys) => pitDeps ? applyOpenedPitEffects(state, keys, pitDeps) : ({
             ...state,
             changed: true,
             position: [9, 9] as [number, number],
         }),
-        applyOpenedTeleporterEffects: (state) => ({
+        applyOpenedTeleporterEffects: (state, keys) => ({
             ...state,
-            changed: true,
+            changed: keys.length > 0,
             direction: 'NORTH' as const,
             position: [7, 7] as [number, number],
         }),
@@ -148,6 +150,69 @@ test('store movement runtime merges immediate opened pit and teleporter effects'
     });
 
     assert.deepEqual(patch.position, [7, 7]);
+});
+
+test('a delayed pit keeps the new level and its default doors when the party returns', () => {
+    const state = createState();
+    const resident: CreatureInstance = {
+        id: 'resident', typeId: 1, mapIndex: 2, x: 3, y: 2, currentHP: 10, alive: true, cell: 'center',
+    };
+    const item: FloorItem = { id: 'coin', category: 'Misc', typeId: 8, mapIndex: 2, x: 3, y: 2, tilePos: 'North' };
+    const runtime = createRuntime({
+        resolvePitLanding: () => ({ level: 2, x: 7, y: 6 }),
+        buildLevelHydrationPatch: (before, level) => before.hydratedLevels.has(level) ? null : {
+            hydratedLevels: new Set([...before.hydratedLevels, level]),
+            openDoors: new Set([...before.openDoors, '2,8,9']),
+            creatures: [...before.creatures, resident],
+            floorItems: [...before.floorItems, item],
+        },
+        applyPartyTelefragAtSquare: () => null,
+        applyPartyFallImpactDamage: () => null,
+        applyCreaturesStandingOnOpenPit: () => null,
+        applyFloorItemsStandingOnOpenPit: () => null,
+    });
+    const first = runtime.applyImmediateTransportSquareEffects(state, {
+        openPits: new Set(['1,4,5']),
+        openDoors: new Set(['1,7,8']),
+    });
+    assert.equal(first.level, 2);
+    assert.deepEqual(first.hydratedLevels, new Set([1, 2]));
+    assert.deepEqual(first.openDoors, new Set(['1,7,8', '2,8,9']));
+    const back = { ...state, ...first, level: 1, position: state.position, openPits: new Set<string>() };
+    const second = runtime.applyImmediateTransportSquareEffects(back, { openPits: new Set(['1,4,5']) });
+    assert.deepEqual(second.creatures, [resident]);
+    assert.deepEqual(second.floorItems, [item]);
+    assert.deepEqual(state.hydratedLevels, new Set([1]));
+});
+
+test('a sleeping fall uses the effects and defenses left after the current tick', () => {
+    const state = createState();
+    state.activeShields = [{ id: 'shield', kind: 'physical', defense: 10, expiresAt: 1100 }];
+    state.activePotionBoosts = [{ id: 'potion', championId: 1, stat: 'vitality', amount: 5, expiresAt: 1100 }];
+    state.championCombat = { 1: { cooldown: 0.1, cooldownMax: 1, defenseModifier: 4 } };
+    const aged = ageTimedEffectsState({
+        ...state, torchBurnStart: {}, spellLights: [], invisibleUntil: 0, magicVisionUntil: 0,
+        seeThroughWallsUntil: 0, footprintsUntil: 0,
+    }, 240, 1000);
+    const runtime = createRuntime({
+        resolvePitLanding: () => ({ level: 2, x: 7, y: 6 }),
+        buildLevelHydrationPatch: () => null,
+        applyPartyTelefragAtSquare: () => null,
+        applyPartyFallImpactDamage: (impact, vitals) => {
+            assert.deepEqual(impact.activeShields, []);
+            assert.deepEqual(impact.activePotionBoosts, []);
+            assert.equal(impact.championCombat[1].defenseModifier, 0);
+            return { championVitals: { 1: { ...vitals[1], hp: vitals[1].hp - 8 } } };
+        },
+        applyCreaturesStandingOnOpenPit: () => null,
+        applyFloorItemsStandingOnOpenPit: () => null,
+    });
+    const result = runtime.applyImmediateTransportSquareEffects(state, {
+        ...aged,
+        championCombat: { 1: { cooldown: 0, cooldownMax: 1, defenseModifier: 0 } },
+        openPits: new Set(['1,4,5']),
+    });
+    assert.equal(result.championVitals?.[1].hp, 22);
 });
 
 test('store movement runtime resolves standard step transport through the extracted wrapper', () => {

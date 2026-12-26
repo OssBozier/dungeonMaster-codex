@@ -5,7 +5,6 @@ import type { ChampionEquipment, FloorItem } from '../src/types/game.js';
 import type {
     ActivePoisonCloud,
     ActivePotionBoost,
-    ChampionCombat,
     ChampionVitals,
     DamageEvent,
     PartyShield,
@@ -92,6 +91,7 @@ function createProjectile(overrides: Partial<Projectile> = {}): Projectile {
 }
 
 function createState(overrides: Partial<{
+    sleeping: boolean;
     level: number;
     position: [number, number];
     party: Champion[];
@@ -106,10 +106,10 @@ function createState(overrides: Partial<{
     activePoisonClouds: ActivePoisonCloud[];
     activeShields: PartyShield[];
     activePotionBoosts: ActivePotionBoost[];
-    championCombat: Record<number, ChampionCombat>;
     lastCreatureAttackGameTick: number;
 }> = {}) {
     return {
+        sleeping: false,
         level: 0,
         position: [3, 3] as [number, number],
         party: [createChampion(1)],
@@ -124,7 +124,6 @@ function createState(overrides: Partial<{
         activePoisonClouds: [] as ActivePoisonCloud[],
         activeShields: [] as PartyShield[],
         activePotionBoosts: [] as ActivePotionBoost[],
-        championCombat: {} as Record<number, ChampionCombat>,
         lastCreatureAttackGameTick: 0,
         ...overrides,
     };
@@ -138,7 +137,7 @@ test('applyProjectilePartyHit applies direct champion damage and emits a party i
         3,
         10,
         1000,
-        createState(),
+        createState({ sleeping: true }),
         {
             resolveProjectileImpact: () => ({ damage: 7, attackType: 'Blunt', poisonAttack: 0 }),
             resolveChampionIncomingAttack: (_state, _champion, currentVitals) => ({
@@ -160,7 +159,6 @@ test('applyProjectilePartyHit applies direct champion damage and emits a party i
                 throw new Error('death drop should not happen here');
             },
             applyPartySpellBacklashDamage: () => null,
-            applyPartyWideIncomingAttack: () => null,
             rollExplosionBurstAttack: () => 0,
             buildActivePoisonCloud: () => {
                 throw new Error('poison cloud should not be created');
@@ -172,6 +170,7 @@ test('applyProjectilePartyHit applies direct champion damage and emits a party i
     );
 
     assert.equal(result.championVitals[1]?.hp, 43);
+    assert.equal(result.sleeping, false);
     assert.equal(result.damageEvents.length, 1);
     assert.equal(result.damageEvents[0]?.sourceName, 'Mummy');
     assert.equal(result.spellVisualEvents.length, 1);
@@ -187,7 +186,7 @@ test('applyProjectilePartyHit applies party backlash for fireball and lightning 
         3,
         10,
         1000,
-        createState(),
+        createState({ sleeping: true }),
         {
             resolveProjectileImpact: () => ({ damage: 0, attackType: 'Magic', poisonAttack: 0 }),
             resolveChampionIncomingAttack: () => {
@@ -222,7 +221,6 @@ test('applyProjectilePartyHit applies party backlash for fireball and lightning 
                     ],
                 };
             },
-            applyPartyWideIncomingAttack: () => null,
             rollExplosionBurstAttack: () => 9,
             buildActivePoisonCloud: () => {
                 throw new Error('poison cloud should not be created');
@@ -234,13 +232,13 @@ test('applyProjectilePartyHit applies party backlash for fireball and lightning 
     );
 
     assert.equal(backlashCalled, true);
+    assert.equal(result.sleeping, false);
     assert.equal(result.championVitals[1]?.hp, 41);
     assert.equal(result.damageEvents.length, 1);
     assert.equal(result.spellVisualEvents[0]?.effect, 'fireball');
 });
 
-test('applyProjectilePartyHit turns poison cloud impacts into lingering active clouds', () => {
-    let poisonSplashCalled = false;
+test('a poison cloud leaves sleepers unharmed on impact and starts pulsing next game tick', () => {
     const result = applyProjectilePartyHit(
         createProjectile({ effect: 'poison_cloud', remainingRange: 5, sourceName: 'Wizard Eye' }),
         0,
@@ -248,7 +246,7 @@ test('applyProjectilePartyHit turns poison cloud impacts into lingering active c
         3,
         12,
         1000,
-        createState(),
+        createState({ sleeping: true }),
         {
             resolveProjectileImpact: () => ({ damage: 0, attackType: 'Magic', poisonAttack: 0 }),
             resolveChampionIncomingAttack: () => {
@@ -263,12 +261,7 @@ test('applyProjectilePartyHit turns poison cloud impacts into lingering active c
                 throw new Error('death drop should not happen here');
             },
             applyPartySpellBacklashDamage: () => null,
-            applyPartyWideIncomingAttack: (_state, championVitals, _attack, _now, sourceName) => {
-                poisonSplashCalled = true;
-                assert.equal(sourceName, 'Wizard Eye');
-                return { championVitals };
-            },
-            rollExplosionBurstAttack: () => 4,
+            rollExplosionBurstAttack: () => assert.fail('no immediate cloud damage'),
             buildActivePoisonCloud: (level, x, y, attack, currentGameTick, visualScale, sourceName) => ({
                 id: 'cloud-1',
                 level,
@@ -285,8 +278,10 @@ test('applyProjectilePartyHit turns poison cloud impacts into lingering active c
         },
     );
 
-    assert.equal(poisonSplashCalled, true);
+    assert.equal(result.sleeping, true);
+    assert.equal(result.championVitals[1]?.hp, 50);
     assert.equal(result.activePoisonClouds.length, 1);
+    assert.equal(result.activePoisonClouds[0]?.nextPulseGameTick, 13);
     assert.equal(result.activePoisonClouds[0]?.remainingAttack, 5);
     assert.equal(result.activePoisonClouds[0]?.sourceName, 'Wizard Eye');
     assert.equal(result.spellVisualEvents[0]?.effect, 'poison_cloud');
@@ -300,7 +295,7 @@ test('applyProjectilePartyHit preserves direct-hit nextVitals even when no damag
         3,
         10,
         1000,
-        createState(),
+        createState({ sleeping: true }),
         {
             resolveProjectileImpact: () => ({ damage: 5, attackType: 'Magic', poisonAttack: 0 }),
             resolveChampionIncomingAttack: (_state, _champion, currentVitals) => ({
@@ -322,7 +317,6 @@ test('applyProjectilePartyHit preserves direct-hit nextVitals even when no damag
                 throw new Error('death drop should not happen here');
             },
             applyPartySpellBacklashDamage: () => null,
-            applyPartyWideIncomingAttack: () => null,
             rollExplosionBurstAttack: () => 0,
             buildActivePoisonCloud: () => {
                 throw new Error('poison cloud should not be created');
@@ -334,6 +328,7 @@ test('applyProjectilePartyHit preserves direct-hit nextVitals even when no damag
     );
 
     assert.equal(result.championVitals[1]?.currentStats.luck, 12);
+    assert.equal(result.sleeping, true);
     assert.equal(result.damageEvents.length, 0);
 });
 
@@ -383,7 +378,6 @@ test('applyProjectilePartyHit only drops a poisoned champion once when poison de
                 };
             },
             applyPartySpellBacklashDamage: () => null,
-            applyPartyWideIncomingAttack: () => null,
             rollExplosionBurstAttack: () => 0,
             buildActivePoisonCloud: () => {
                 throw new Error('poison cloud should not be created');
@@ -443,7 +437,6 @@ test('applyProjectilePartyHit drops physical projectiles on the party square aft
                 throw new Error('death drop should not happen here');
             },
             applyPartySpellBacklashDamage: () => null,
-            applyPartyWideIncomingAttack: () => null,
             rollExplosionBurstAttack: () => 0,
             buildActivePoisonCloud: () => {
                 throw new Error('poison cloud should not be created');

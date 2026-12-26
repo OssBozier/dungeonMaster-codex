@@ -73,7 +73,7 @@ test('normalizeChampionVitalsForChampion restores missing current stats from cha
     });
 });
 
-test('normalizeChampionVitalsForChampion clamps non-luck current stats back to the champion base values', () => {
+test('ST current values below normal survive normalization until the next recovery tick', () => {
     const champion = createChampion(1);
     const vitals = createVitals();
     vitals.currentStats = {
@@ -86,15 +86,9 @@ test('normalizeChampionVitalsForChampion clamps non-luck current stats back to t
         antiFire: champion.antiFire - 2,
     };
 
-    assert.deepEqual(normalizeChampionVitalsForChampion(champion, vitals).currentStats, {
-        luck: champion.luck - 5,
-        strength: champion.strength,
-        dexterity: champion.dexterity,
-        wisdom: champion.wisdom,
-        vitality: champion.vitality,
-        antiMagic: champion.antiMagic,
-        antiFire: champion.antiFire,
-    });
+    assert.equal(normalizeChampionVitalsForChampion(champion, vitals), vitals);
+    vitals.currentStats.strength = -1;
+    assert.equal(normalizeChampionVitalsForChampion(champion, vitals).currentStats.strength, 0);
 });
 
 test('isLegacyChampionXPForChampion detects old basic-only initial XP and rejects hidden XP progress', () => {

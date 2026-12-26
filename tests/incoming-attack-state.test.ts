@@ -83,6 +83,19 @@ const baseDeps = {
     getChampionRuntimeBonuses: () => ({}),
 };
 
+test('sleep halves each wound slot defense before averaging and adding the active shield', () => {
+    const attack = (sleeping: boolean) => resolveChampionIncomingAttack(
+        { ...baseState, sleeping }, createChampion(1), createVitals(), 10,
+        'Sharp', ['head', 'torso'], 1000, {
+            ...baseDeps,
+            computeChampionWoundDefense: () => 31,
+            getActiveShieldDefense: () => 5,
+        },
+    );
+    assert.equal(attack(true).debug?.defenseApplied, 20);
+    assert.equal(attack(false).debug?.defenseApplied, 36);
+});
+
 test('resolveChampionIncomingAttack returns zero damage for non-positive attacks', () => {
     const vitals = createVitals();
     const result = resolveChampionIncomingAttack(

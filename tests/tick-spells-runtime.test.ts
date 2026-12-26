@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { preloadGameDbData } from '../src/data/gameDbData.js';
 import type { Champion } from '../src/types/champion.js';
 import type { ChampionEquipment, CreatureInstance, FloorItem, GameMap } from '../src/types/game.js';
 import type {
@@ -16,6 +17,7 @@ import type {
     SpellVisualEvent,
 } from '../src/engine/runtimeTypes.js';
 import { buildTickSpellsRuntimePatch } from '../src/engine/systems/tickSpellsRuntime.js';
+import { buildStoreTickSpellsRuntimePatch } from '../src/engine/systems/storeSpellRuntime.js';
 
 type UnusedProjectileDeps = ReturnType<Parameters<typeof buildTickSpellsRuntimePatch>[2]['buildProjectileTickDeps']>;
 
@@ -59,6 +61,7 @@ function createChampion(id: number): Champion {
 
 function buildBaseState() {
     return {
+        sleeping: false,
         optionsModalOpen: false,
         elapsedGameTimeTicks: 123,
         spellLights: [] as SpellLight[],
@@ -181,7 +184,6 @@ function createUnusedProjectileDeps(): UnusedProjectileDeps {
         normalizeCreatureCellsOnTile: (creatures: CreatureInstance[]) => creatures,
         buildDeathDustEvent: () => ({ id: 'fx', level: 0, x: 0, y: 0, effect: 'fireball' as const, ts: 0, kind: 'death' as const }),
         buildCreatureDamageEvent: () => ({ id: 'dmg', level: 0, target: 'creature' as const, amount: 0, ts: 0 }),
-        buildLingeringPoisonCloud: () => null,
         rollPoisonCloudPulseAttack: () => 0,
         onDoorMotion: () => {},
         doorToggleSoundDurationMs: 0,
@@ -209,6 +211,55 @@ function createFloorMap(width: number, height: number): GameMap {
         ),
     };
 }
+
+test('projectiles off the party level advance a cell every three sleep ticks', () => {
+    const map = createFloorMap(5, 1);
+    const state = createState({
+        sleeping: true,
+        projectiles: [{
+            id: 'distant', level: 1, x: 0, y: 0, direction: 'EAST',
+            launchedBy: 'creature', effect: 'fireball', damage: [1, 50],
+            nextMoveAt: 1400, remainingRange: 50, remainingAttack: 40, stepDecay: 5,
+        }],
+    });
+    const timeline = [];
+    for (let i = 0; i < 7; i++) {
+        const patch = buildTickSpellsRuntimePatch(state, 1000, {
+            buildProjectileTickDeps: () => ({ ...createUnusedProjectileDeps(), now: 1000, getMap: () => map }),
+            footprintLifetimeMs: 1000, damageEventLifetimeMs: 1000,
+        });
+        Object.assign(state, patch);
+        const shot = state.projectiles[0];
+        timeline.push([shot.x, shot.remainingRange]);
+    }
+    assert.deepEqual(timeline, [[1, 50], [1, 50], [1, 50], [1, 45], [1, 45], [1, 45], [2, 40]]);
+});
+
+test('a projectile already airborne when sleep begins continues with no fresh launch exemption', () => {
+    const map = createFloorMap(5, 1);
+    const state = createState({
+        projectiles: [{
+            id: 'mid-flight', level: 0, x: 1, y: 0, direction: 'EAST',
+            launchedBy: 'creature', effect: 'fireball', damage: [1, 50],
+            nextMoveAt: 1000, remainingRange: 50, remainingAttack: 40, stepDecay: 5,
+        }],
+    });
+    const step = (now: number) => Object.assign(state, buildTickSpellsRuntimePatch(state, now, {
+        buildProjectileTickDeps: () => ({ ...createUnusedProjectileDeps(), now, getMap: () => map, projectileStepMs: 300 }),
+        footprintLifetimeMs: 1000, damageEventLifetimeMs: 1000,
+    }));
+    step(1000);
+    assert.equal(state.projectiles[0].x, 2);
+    state.sleeping = true;
+    step(1000);
+    assert.equal(state.projectiles[0].x, 2);
+    assert.equal(state.projectiles[0].remainingRange, 40);
+    state.sleeping = false;
+    step(1149);
+    assert.equal(state.projectiles[0].x, 2);
+    step(1150);
+    assert.equal(state.projectiles[0].x, 3);
+});
 
 test('buildTickSpellsRuntimePatch returns the original state when the options modal is open', () => {
     let called = false;
@@ -434,6 +485,92 @@ test('buildTickSpellsRuntimePatch applies wall projectile damage when a trap pro
     assert.equal(patch.damageEvents?.[0]?.championId, 1);
 });
 
+test('a blocked projectile leaves the party asleep, and the first damaging hit wakes it for the next hit', () => {
+    const shots: Projectile[] = ['blocked', 'wake', 'awake'].map((id) => ({
+        id, level: 0, x: 0, y: 0, direction: 'EAST', launchedBy: 'wall', effect: 'fireball',
+        damage: [4, 8], nextMoveAt: 1000, remainingRange: 60, remainingAttack: 10,
+    }));
+    const state = createState({ sleeping: true, projectiles: shots });
+    const sleepAtImpact: boolean[] = [];
+    const patch = buildStoreTickSpellsRuntimePatch(state, 1000, {
+        ...createUnusedProjectileDeps(),
+        creatureAttackWindows: new Map(),
+        resolveProjectileTeleporterTransport: () => assert.fail('no travel on impact'),
+        resolveChampionIncomingAttack: (currentState, incoming, _champion, vitals) => {
+            assert.equal(currentState.sleeping, incoming.sleeping);
+            sleepAtImpact.push(incoming.sleeping);
+            const damage = sleepAtImpact.length === 1 ? 0 : 5;
+            return { damage, nextVitals: { ...vitals, hp: vitals.hp - damage } };
+        },
+    });
+    assert.deepEqual(sleepAtImpact, [true, true, false]);
+    assert.equal(patch.championVitals?.[1]?.hp, 90);
+    assert.equal(patch.sleeping, false);
+    assert.deepEqual(patch.projectiles, []);
+});
+
+test('poison clouds pulse once per game tick after impact without waking the party', () => {
+    const state = createState({
+        sleeping: true,
+        projectiles: [{
+            id: 'cloud', level: 0, x: 0, y: 0, direction: 'EAST', launchedBy: 'wall', effect: 'poison_cloud',
+            damage: [4, 8], nextMoveAt: 1000, remainingRange: 8, remainingAttack: 90,
+        }],
+    });
+    let pulses = 0;
+    const deps: Parameters<typeof buildStoreTickSpellsRuntimePatch>[2] = {
+        ...createUnusedProjectileDeps(),
+        creatureAttackWindows: new Map(),
+        resolveProjectileTeleporterTransport: () => assert.fail('no travel on impact'),
+        resolveChampionIncomingAttack: () => assert.fail('no direct hit from poison clouds'),
+        buildActivePoisonCloud: (level, x, y, remainingAttack, nextPulseGameTick) =>
+            ({ id: 'cloud', level, x, y, remainingAttack, nextPulseGameTick }),
+        applyPartyWideIncomingAttack: (_state, vitals, damage) => {
+            ++pulses;
+            return { championVitals: { 1: { ...vitals[1]!, hp: vitals[1]!.hp - damage } } };
+        },
+    };
+    const impact = { ...state, ...buildStoreTickSpellsRuntimePatch(state, 1000, deps) };
+    assert.equal(impact.sleeping, true);
+    assert.equal(pulses, 0);
+    assert.equal(impact.activePoisonClouds[0]?.nextPulseGameTick, 124);
+    const nextTick = { ...impact, elapsedGameTimeTicks: 124 };
+    const pulse = { ...nextTick, ...buildStoreTickSpellsRuntimePatch(nextTick, 1000, deps) };
+    assert.equal(pulse.sleeping, true);
+    assert.equal(pulse.championVitals[1]?.hp, 99);
+    assert.equal(pulse.activePoisonClouds[0]?.remainingAttack, 5);
+    buildStoreTickSpellsRuntimePatch(pulse, 1100, deps);
+    assert.equal(pulses, 1);
+});
+
+test('a cloud striking a creature waits until the next tick without rolling direct damage', () => {
+    const state = createState({
+        sleeping: true,
+        creatures: [{
+            id: 'target', typeId: 1, mapIndex: 0, x: 1, y: 0, currentHP: 10, alive: true, cell: 'frontLeft',
+        }],
+        projectiles: [{
+            id: 'cloud', level: 0, x: 1, y: 0, direction: 'EAST', launchedBy: 'wall', effect: 'poison_cloud',
+            damage: [4, 8], nextMoveAt: 1000, remainingRange: 8, remainingAttack: 90,
+        }],
+    });
+    const patch = buildTickSpellsRuntimePatch(state, 1000, {
+        buildProjectileTickDeps: (_state, currentGameTick, now) => ({
+            ...createUnusedProjectileDeps(),
+            currentGameTick,
+            now,
+            rollRandomProjectileDamage: () => assert.fail('no direct cloud hit'),
+            buildActivePoisonCloud: (level, x, y, remainingAttack, nextPulseGameTick) =>
+                ({ id: 'cloud', level, x, y, remainingAttack, nextPulseGameTick }),
+        }),
+        footprintLifetimeMs: 100,
+        damageEventLifetimeMs: 100,
+    });
+    assert.equal((patch.creatures ?? state.creatures)[0]?.currentHP, 10);
+    assert.equal(patch.activePoisonClouds?.[0]?.remainingAttack, 8);
+    assert.equal(patch.activePoisonClouds?.[0]?.nextPulseGameTick, 124);
+});
+
 test('buildTickSpellsRuntimePatch drops a thrown physical weapon on the creature square after a hit', () => {
     const creature: CreatureInstance = {
         id: 'creature-dagger',
@@ -506,7 +643,8 @@ test('buildTickSpellsRuntimePatch drops a thrown physical weapon on the creature
     assert.equal(patch.creatures?.[0]?.alive, false);
 });
 
-test('buildTickSpellsRuntimePatch preserves a thrown physical weapon on the creature square after a non-lethal hit', () => {
+test('buildTickSpellsRuntimePatch preserves a thrown physical weapon on the creature square after a non-lethal hit', async () => {
+    await preloadGameDbData();
     const creature: CreatureInstance = {
         id: 'creature-dagger-live',
         typeId: 1,
@@ -578,7 +716,8 @@ test('buildTickSpellsRuntimePatch preserves a thrown physical weapon on the crea
     assert.equal(patch.creatures?.[0]?.currentHP, 5);
 });
 
-test('buildTickSpellsRuntimePatch keeps a thrown physical weapon on a missile-absorbing creature instead of deleting it', () => {
+test('buildTickSpellsRuntimePatch keeps a thrown physical weapon on a missile-absorbing creature instead of deleting it', async () => {
+    await preloadGameDbData();
     const creature: CreatureInstance = {
         id: 'creature-absorber',
         typeId: 1,

@@ -22,6 +22,6 @@ test('resolveCreatureControlAction applies fluxcage timing and preserves missing
         { quantizeDurationMs: (durationMs) => durationMs },
     );
 
-    assert.equal(result.expiresAt, 120200);
+    assert.equal(result.expiresAt, 24200);
     assert.equal(result.nextTimers, undefined);
 });

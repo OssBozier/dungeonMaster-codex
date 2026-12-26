@@ -57,6 +57,15 @@ test('getCreatureCellsForOccupancy maps counts to expected cells', () => {
     );
 });
 
+test('normalizeCreatureCellsOnTile preserves each original group member in its assigned corner', () => {
+    const groupId = 'init_0_5_5_1';
+    const placed = [createCreature('a', { cell: 'backRight' }), createCreature('b', { cell: 'backLeft' })]
+        .map(creature => ({ ...creature, groupId }));
+    assert.equal(normalizeCreatureCells(placed, getCreatureTileCapacity), placed);
+    const duplicate = [{ ...placed[0] }, { ...placed[1], cell: 'backRight' as const }];
+    assert.deepEqual(normalizeCreatureCells(duplicate, getCreatureTileCapacity).map(c => c.cell), ['frontLeft', 'frontRight']);
+});
+
 test('normalizeCreatureCellsOnTile reorders living occupants into canonical cells', () => {
     const creatures = [
         createCreature('b', { cell: 'backRight' }),
