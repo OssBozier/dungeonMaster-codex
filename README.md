@@ -4,6 +4,12 @@ Modern remake / reinterpretation of *Dungeon Master* built with React, TypeScrip
 
 Goal: rebuild the original dungeon, systems, and feel as faithfully as possible while keeping the runtime and codebase maintainable.
 
+This local branch targets **English Atari ST 1.2**. The intended exception raises the four temporary stat potion limits from 170 to 250. See the [STX audit](docs/ATARI_ST_12_AUDIT.md) for the disk comparison, tested rules and remaining limits.
+
+The [14-level comparison](docs/ATARI_ST_12_LEVELS.md) separates Atari emulator measurements from the browser campaign and includes a resumable Windows command. See the [validation log](docs/ATARI_ST_12_PROGRESS.md) for the sequence of results.
+
+Use Insert and Home to turn. The four arrows move without turning. The number pad provides the same arrangement with 4/5/6 for turn left, forward and turn right, and 1/2/3 for sidestep left, back and sidestep right. QWASDE remains available. The guided tutorial is opt-in at `/?tutorial`. The [local replay instructions](docs/ATARI_ST_12_REPLAY.md) explain how to compare Hatari and Chrome.
+
 Live build: [dungeon-master.fr](https://dungeon-master.fr/)
 
 Current local version: `v0.9.4`

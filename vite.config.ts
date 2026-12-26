@@ -13,6 +13,12 @@ export default defineConfig({
     dedupe: ['three'],
     alias: [
       {
+        // Store import only. Use the ST dungeon's actual entrance plates
+        // and Lord Order chamber instead of the legacy instant cutscene.
+        find: /^\.\/systems\/alternateEndingRuntime$/,
+        replacement: fileURLToPath(new URL('./src/engine/systems/atariOrderEnding.ts', import.meta.url)),
+      },
+      {
         find: /^three$/,
         replacement: fileURLToPath(new URL('./src/vendor/three-compat.ts', import.meta.url)),
       },
@@ -24,6 +30,10 @@ export default defineConfig({
     // while still catching a meaningful regression above today's largest one.
     chunkSizeWarningLimit: 800,
     rollupOptions: {
+      input: {
+        index: fileURLToPath(new URL('./index.html', import.meta.url)),
+        strategy: fileURLToPath(new URL('./strategy.html', import.meta.url)),
+      },
       output: {
         manualChunks(id) {
           const normalizedId = id.replace(/\\/g, '/')
