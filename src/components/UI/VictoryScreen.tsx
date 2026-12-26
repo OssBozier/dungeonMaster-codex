@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { miscPath } from '../../data/assetPaths';
-import { getGameMap } from '../../data/mapLoader';
+import { BASIC_SKILL_KEYS, skillExperienceToLevel } from '../../data/skillProgression';
 import { useStore } from '../../engine/store';
 import {
     appendHallOfFameEntry,
@@ -18,7 +18,6 @@ import {
 } from '../../engine/hallOfFameSecurity';
 import { materializeGameStatsSnapshot } from '../../engine/systems/gameStats';
 import { getCurrentLocale, useI18n } from '../../i18n';
-import type { WallTextObject } from '../../types/game';
 import { GameStatsPanel } from './GameStatsPanel';
 import { HallOfFameEntryDetailsOverlay } from './HallOfFameEntryDetailsOverlay';
 import {
@@ -28,32 +27,40 @@ import {
     sortHallOfFameEntries,
 } from './hallOfFameDetails';
 
-const ORIGINAL_ENDGAME_MAP_INDEX = 12;
-
-function resolveOriginalEndText(): string | null {
-    try {
-        const startTile = getGameMap(ORIGINAL_ENDGAME_MAP_INDEX).tiles[0]?.[0];
-        if (!startTile) return null;
-        const messages = startTile.objects
-            .filter((object): object is WallTextObject =>
-                object.category === 'Text' &&
-                typeof (object as WallTextObject).text === 'string' &&
-                ((object as WallTextObject).text?.length ?? 0) > 1,
-            )
-            .map((object) => ({
-                order: object.text?.[0] ?? '',
-                message: object.text?.slice(1).trim() ?? '',
-            }))
-            .filter((entry) => /^[A-Z]$/.test(entry.order) && entry.message.length > 0)
-            .sort((a, b) => a.order.localeCompare(b.order))
-            .map((entry) => entry.message.replace(/\n/g, ' '));
-        return messages.length > 0 ? messages.join('\n\n') : null;
-    } catch {
-        return null;
-    }
+// The four Grey Lord pages have already run during fusion. The ST now
+// shows the surviving champions and their permanent ranks without temporary
+// experience or equipment bonuses.
+function VictoriousChampions() {
+    const party = useStore(state => state.party);
+    const xp = useStore(state => state.championXP);
+    const sheet = useI18n().championSheet;
+    return (
+        <div style={{ maxHeight: '68vh', overflowY: 'auto', textTransform: 'uppercase' }}>
+            {party.map(champion => (
+                <div key={champion.id} style={{
+                    display: 'flex', gap: '1em', alignItems: 'center', padding: '0.8em 0',
+                    borderBottom: '1px solid rgba(232, 215, 164, 0.26)',
+                    font: 'bold clamp(13px, 1.4vw, 19px)/1.45 monospace',
+                }}>
+                    <img src={champion.portrait} alt="" style={{
+                        width: 'clamp(52px, 10vh, 100px)', aspectRatio: '1', objectFit: 'cover',
+                        border: '2px solid #ae8c4a', background: '#211d15',
+                    }} />
+                    <div>
+                        <div style={{ color: '#ffd267', letterSpacing: '0.05em', marginBottom: '0.2em' }}>
+                            {champion.name} {champion.title}
+                        </div>
+                        {BASIC_SKILL_KEYS.map(skill => {
+                            const rank = Math.min(16, skillExperienceToLevel(xp[champion.id]?.[skill] ?? 0));
+                            if (rank < 2) return null;
+                            return <div key={skill}>{sheet.skillLevelNames[rank - 2]} {sheet.skillLabels[skill]}</div>;
+                        })}
+                    </div>
+                </div>
+            ))}
+        </div>
+    );
 }
-
-const ORIGINAL_END_TEXT = resolveOriginalEndText();
 
 type VictoryStage = 'message' | 'stats' | 'hall' | 'end';
 
@@ -261,35 +268,7 @@ export const VictoryScreen = () => {
                     boxShadow: '0 20px 56px rgba(0, 0, 0, 0.42)',
                     backdropFilter: 'blur(2px)',
                 }}>
-                    <div style={{
-                        fontFamily: '"Times New Roman", serif',
-                        fontSize: 'clamp(26px, 3.6vw, 46px)',
-                        letterSpacing: 2,
-                        textTransform: 'uppercase',
-                        textAlign: 'center',
-                        textShadow: '0 2px 10px rgba(0,0,0,0.55)',
-                    }}>
-                        {text.greyLord}
-                    </div>
-                    <div style={{
-                        alignSelf: 'center',
-                        width: '100%',
-                        maxWidth: 'min(62vw, 680px)',
-                        padding: '16px 18px',
-                        borderRadius: 10,
-                        border: '1px solid rgba(216, 188, 122, 0.38)',
-                        background: 'linear-gradient(180deg, rgba(12, 10, 8, 0.42), rgba(7, 6, 5, 0.64))',
-                        boxShadow: 'inset 0 0 0 1px rgba(87, 62, 28, 0.34)',
-                        fontFamily: '"Courier New", monospace',
-                        fontSize: 'clamp(15px, 1.55vw, 20px)',
-                        lineHeight: 1.55,
-                        letterSpacing: 0.8,
-                        whiteSpace: 'pre-line',
-                        color: '#f1e4c1',
-                        textShadow: '0 1px 6px rgba(0,0,0,0.6)',
-                    }}>
-                        {ORIGINAL_END_TEXT ?? text.originalEndText}
-                    </div>
+                    <VictoriousChampions />
                     <div style={{
                         textAlign: 'center',
                         fontFamily: '"Courier New", monospace',

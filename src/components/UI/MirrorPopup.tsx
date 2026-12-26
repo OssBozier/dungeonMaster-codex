@@ -25,6 +25,52 @@ const GOLD_DIM = '#8f6b32';
 const PANEL_BORDER = 'rgba(215, 179, 106, 0.42)';
 const PANEL_BG = 'linear-gradient(180deg, rgba(10,10,10,0.98), rgba(18,16,12,0.96))';
 
+// English Atari ST F281. Only the name is required and must be unique.
+function mirrorText(value: string, limit: number) {
+    return value.toUpperCase().replace(/[^A-Z .,;:]/g, '').trimStart().slice(0, limit);
+}
+
+function ReincarnationForm({ party, onConfirm, onBack }: {
+    party: Champion[];
+    onConfirm: (name: string, title: string) => void;
+    onBack: () => void;
+}) {
+    const text = useI18n().mirrorPopup;
+    const [name, setName] = React.useState('');
+    const [title, setTitle] = React.useState('');
+    const duplicate = party.some(member => member.name.toUpperCase() === name.trimEnd());
+    const valid = name.trimEnd().length > 0 && !duplicate && party.length < MAX_PARTY;
+    const field = {
+        display: 'block', width: '100%', marginTop: 6, padding: 10, color: '#f0dfb0',
+        background: '#090909', border: '1px solid ' + GOLD_DIM, borderRadius: 5, font: 'inherit',
+    };
+    return (
+        <form style={{ display: 'grid', gap: 16 }} onKeyDown={e => {
+            e.stopPropagation();
+            if (e.key === 'Escape') onBack();
+        }} onSubmit={e => {
+            e.preventDefault();
+            if (valid) onConfirm(name.trimEnd(), title.trimEnd());
+        }}>
+            <label>{text.newName}
+                <input autoFocus autoComplete="off" required maxLength={7} value={name}
+                    style={field} onChange={e => setName(mirrorText(e.target.value, 7))} />
+            </label>
+            <label>{text.newTitle}
+                <input autoComplete="off" maxLength={19} value={title}
+                    style={field} onChange={e => setTitle(mirrorText(e.target.value, 19))} />
+            </label>
+            {duplicate && <div role="alert" style={{ color: '#ffa18d' }}>{text.nameTaken}</div>}
+            <div style={{ display: 'flex', gap: 12 }}>
+                <button type="button" onClick={onBack} style={{ ...field, cursor: 'pointer' }}>{text.back}</button>
+                <button type="submit" disabled={!valid} style={{
+                    ...field, color: valid ? GOLD : '#777', cursor: valid ? 'pointer' : 'default',
+                }}>{text.reincarnate.toUpperCase()}</button>
+            </div>
+        </form>
+    );
+}
+
 const StatBar: React.FC<{ label: string; value: number; max?: number; color: string }> = ({
     label, value, max = 100, color,
 }) => (
@@ -72,18 +118,19 @@ function getPartyRequirementText(currentPartySize: number, text: ReturnType<type
 
 export const MirrorPopup: React.FC = () => {
     const text = useI18n().mirrorPopup;
+    const [renaming, setRenaming] = React.useState(false);
     const {
         activeMirrorChampionId,
         party,
+        deadChampions,
         closeMirror,
         addToParty,
-        removeFromParty,
     } = useStore(useShallow((state) => ({
         activeMirrorChampionId: state.activeMirrorChampionId,
         party: state.party,
+        deadChampions: state.deadChampions,
         closeMirror: state.closeMirror,
         addToParty: state.addToParty,
-        removeFromParty: state.removeFromParty,
     })));
 
     if (activeMirrorChampionId === null) return null;
@@ -92,8 +139,15 @@ export const MirrorPopup: React.FC = () => {
     if (!champion) return null;
 
     const classColor = CLASS_COLORS[champion.class];
-    const isInParty = !!party.find(c => c.id === champion.id);
-    const partyFull = party.length >= MAX_PARTY;
+    const rosterSize = party.length + Object.keys(deadChampions).length;
+
+    const recruit = (candidate: Champion, mode: 'resurrect' | 'reincarnate') => {
+        addToParty(candidate, mode);
+        const state = useStore.getState();
+        if (state.activeMirrorChampionId !== null) return;
+        const message = mode === 'resurrect' ? text.resurrected : text.reincarnated;
+        state.showTransientMessage(message(candidate.name), true);
+    };
 
     return (
         <div
@@ -114,6 +168,8 @@ export const MirrorPopup: React.FC = () => {
                 onClick={e => e.stopPropagation()}
                 style={{
                     width: 'min(520px, 96vw)',
+                    maxHeight: 'calc(100vh - 32px)',
+                    overflowY: 'auto',
                     background: PANEL_BG,
                     border: `2px solid ${GOLD_DIM}`,
                     borderRadius: 12,
@@ -187,6 +243,12 @@ export const MirrorPopup: React.FC = () => {
                     </div>
                 </div>
 
+                {renaming ? (
+                    <ReincarnationForm party={party} onBack={() => setRenaming(false)}
+                        onConfirm={(name, title) => {
+                            recruit({ ...champion, name, title }, 'reincarnate');
+                        }} />
+                ) : <>
                 <div style={{
                     background: 'rgba(0,0,0,0.38)',
                     border: `1px solid ${PANEL_BORDER}`,
@@ -205,90 +267,65 @@ export const MirrorPopup: React.FC = () => {
                     )}
                 </div>
 
-                {isInParty ? (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
                     <button
-                        onClick={() => removeFromParty(champion.id)}
+                        onClick={() => recruit(champion, 'resurrect')}
                         style={{
-                            width: '100%',
                             padding: '14px 0',
-                            background: 'linear-gradient(180deg, #3a1414, #230909)',
-                            border: '1px solid #7f3636',
+                            background: 'linear-gradient(180deg, #231d12, #120f09)',
+                            border: `1px solid ${GOLD}`,
                             borderRadius: 8,
-                            color: '#f0d7d7',
-                            fontSize: 14,
+                            color: '#f2deb2',
+                            fontSize: 13,
                             fontWeight: 'bold',
-                            letterSpacing: 2,
+                            letterSpacing: 1.8,
                             cursor: 'pointer',
                             fontFamily: '"Courier New", monospace',
-                            boxShadow: '0 0 18px rgba(127, 54, 54, 0.18)',
+                            boxShadow: '0 0 18px rgba(215, 179, 106, 0.14)',
                         }}
                     >
-                        {text.removeFromParty.toUpperCase()}
+                        {text.resurrect.toUpperCase()}
                     </button>
-                ) : (
-                    <>
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
-                            <button
-                                onClick={() => addToParty(champion, 'resurrect')}
-                                disabled={partyFull}
-                                style={{
-                                    padding: '14px 0',
-                                    background: partyFull ? '#171717' : 'linear-gradient(180deg, #231d12, #120f09)',
-                                    border: `1px solid ${partyFull ? '#343434' : GOLD}`,
-                                    borderRadius: 8,
-                                    color: partyFull ? '#575757' : '#f2deb2',
-                                    fontSize: 13,
-                                    fontWeight: 'bold',
-                                    letterSpacing: 1.8,
-                                    cursor: partyFull ? 'not-allowed' : 'pointer',
-                                    fontFamily: '"Courier New", monospace',
-                                    boxShadow: partyFull ? 'none' : '0 0 18px rgba(215, 179, 106, 0.14)',
-                                }}
-                            >
-                                {text.resurrect.toUpperCase()}
-                            </button>
-                            <button
-                                onClick={() => addToParty(champion, 'reincarnate')}
-                                disabled={partyFull}
-                                style={{
-                                    padding: '14px 0',
-                                    background: partyFull ? '#171717' : 'linear-gradient(180deg, #17110a, #0d0a06)',
-                                    border: `1px solid ${partyFull ? '#343434' : GOLD}`,
-                                    borderRadius: 8,
-                                    color: partyFull ? '#575757' : '#f2deb2',
-                                    fontSize: 13,
-                                    fontWeight: 'bold',
-                                    letterSpacing: 1.8,
-                                    cursor: partyFull ? 'not-allowed' : 'pointer',
-                                    fontFamily: '"Courier New", monospace',
-                                    boxShadow: partyFull ? 'none' : '0 0 18px rgba(215, 179, 106, 0.14)',
-                                }}
-                            >
-                                {text.reincarnate.toUpperCase()}
-                            </button>
-                        </div>
-                        <div style={{
-                            padding: '14px 16px',
-                            border: `1px solid ${PANEL_BORDER}`,
-                            borderRadius: 10,
-                            background: 'rgba(0,0,0,0.24)',
-                            color: '#bca47b',
-                            fontSize: 12,
-                            lineHeight: 1.6,
-                        }}>
-                            {text.resurrectDescription} {text.reincarnateDescription}
-                        </div>
-                        <div style={{
-                            marginTop: 12,
-                            fontSize: 11,
-                            color: partyFull ? '#a16b6b' : '#8f7a52',
-                            textAlign: 'center',
-                            letterSpacing: 1.2,
-                        }}>
-                            {partyFull ? text.partyFull : getPartyRequirementText(party.length, text)}
-                        </div>
-                    </>
-                )}
+                    <button
+                        onClick={() => setRenaming(true)}
+                        style={{
+                            padding: '14px 0',
+                            background: 'linear-gradient(180deg, #17110a, #0d0a06)',
+                            border: `1px solid ${GOLD}`,
+                            borderRadius: 8,
+                            color: '#f2deb2',
+                            fontSize: 13,
+                            fontWeight: 'bold',
+                            letterSpacing: 1.8,
+                            cursor: 'pointer',
+                            fontFamily: '"Courier New", monospace',
+                            boxShadow: '0 0 18px rgba(215, 179, 106, 0.14)',
+                        }}
+                    >
+                        {text.reincarnate.toUpperCase()}
+                    </button>
+                </div>
+                <div style={{
+                    padding: '14px 16px',
+                    border: `1px solid ${PANEL_BORDER}`,
+                    borderRadius: 10,
+                    background: 'rgba(0,0,0,0.24)',
+                    color: '#bca47b',
+                    fontSize: 12,
+                    lineHeight: 1.6,
+                }}>
+                    {text.resurrectDescription} {text.reincarnateDescription}
+                </div>
+                <div style={{
+                    marginTop: 12,
+                    fontSize: 11,
+                    color: '#8f7a52',
+                    textAlign: 'center',
+                    letterSpacing: 1.2,
+                }}>
+                    {getPartyRequirementText(rosterSize, text)}
+                </div>
+                </>}
             </div>
         </div>
     );

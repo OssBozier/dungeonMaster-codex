@@ -1,5 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useShallow } from 'zustand/react/shallow';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useStore } from '../../engine/store';
 import { useI18n } from '../../i18n';
 import { didPartyTakeSingleStep } from './hudDerivedState';
@@ -95,30 +94,8 @@ function getTutorialZoneRect(zone: TutorialZoneKey): TutorialRect | null {
 
 export const GameplayTutorialOverlay: React.FC = () => {
     const text = useI18n().gameTutorial;
-    const {
-        gamePhase,
-        level,
-        position,
-        party,
-        tutorialOverlayActive,
-        setTutorialOverlayActive,
-    } = useStore(useShallow((state) => ({
-        gamePhase: state.gamePhase,
-        level: state.level,
-        position: state.position,
-        party: state.party,
-        tutorialOverlayActive: state.tutorialOverlayActive,
-        setTutorialOverlayActive: state.setTutorialOverlayActive,
-    })));
-
     const [overlayState, setOverlayState] = useState<TutorialOverlayState>({ kind: 'hidden' });
-    const [hallStepCount, setHallStepCount] = useState(0);
-    const [hallIntroSeen, setHallIntroSeen] = useState(false);
-    const [guidedPromptResolved, setGuidedPromptResolved] = useState(false);
-    const [guidedCompleted, setGuidedCompleted] = useState(false);
     const [highlightRect, setHighlightRect] = useState<TutorialRect | null>(null);
-    const previousPositionRef = useRef<{ level: number; position: [number, number] } | null>(null);
-    const hallTutorialEligibleRef = useRef(false);
 
     const guidedSteps = useMemo(
         () => [
@@ -135,138 +112,71 @@ export const GameplayTutorialOverlay: React.FC = () => {
     );
 
     useEffect(() => {
-        if (gamePhase === 'title') {
-            hallTutorialEligibleRef.current = false;
-            setHallStepCount(0);
-            setHallIntroSeen(false);
-            setGuidedPromptResolved(false);
-            setGuidedCompleted(false);
-            setOverlayState({ kind: 'hidden' });
-            previousPositionRef.current = null;
-            return;
-        }
+        if (!new URLSearchParams(window.location.search).has('tutorial')) return;
 
-        const isFreshHallStart =
-            gamePhase === 'exploration' &&
-            level === 0 &&
-            isSamePosition(position, HALL_START_POSITION) &&
-            party.length === 0;
+        // GameRoot mounts this overlay on entering play and unmounts it on
+        // return to the title. Count real hall steps once per fresh game.
+        const start = useStore.getState();
+        if (start.gamePhase !== 'exploration' || start.level !== 0 || start.party.length > 0 ||
+            !isSamePosition(start.position, HALL_START_POSITION)) return;
 
-        if (isFreshHallStart && !hallTutorialEligibleRef.current) {
-            hallTutorialEligibleRef.current =
-                true;
-            setHallStepCount(0);
-            setHallIntroSeen(false);
-            setGuidedPromptResolved(false);
-            setGuidedCompleted(false);
-            setOverlayState({ kind: 'hidden' });
-            previousPositionRef.current = { level, position };
-        }
-    }, [gamePhase, level, party.length, position]);
+        let steps = 0;
+        let prompted = false;
+        return useStore.subscribe((state, previous) => {
+            if (prompted || state.position === previous.position || state.tutorialOverlayActive ||
+                state.gamePhase !== 'exploration' || state.level !== 0) return;
+            if (!didPartyTakeSingleStep({
+                previousLevel: previous.level,
+                nextLevel: state.level,
+                previousPosition: previous.position,
+                nextPosition: state.position,
+            })) return;
 
-    useEffect(() => {
-        const previous = previousPositionRef.current;
-        const tookSingleStep = didPartyTakeSingleStep({
-            previousLevel: previous?.level ?? null,
-            nextLevel: level,
-            previousPosition: previous?.position ?? null,
-            nextPosition: position,
-        });
-
-        if (hallTutorialEligibleRef.current && gamePhase === 'exploration' && tookSingleStep) {
-            if (!hallIntroSeen) {
-                setHallStepCount((current) => current + 1);
-            }
-
-            const enteredGatePlate =
-                isSamePosition(position, STARTING_GATE_PLATE_POSITION) &&
-                !isSamePosition(previous?.position ?? [-1, -1], STARTING_GATE_PLATE_POSITION);
-
-            if (
-                enteredGatePlate &&
-                party.length > 0 &&
-                !guidedPromptResolved &&
-                !guidedCompleted &&
-                overlayState.kind === 'hidden'
-            ) {
-                setGuidedPromptResolved(true);
-                setHallIntroSeen(true);
+            steps++;
+            if (state.party.length > 0 && isSamePosition(state.position, STARTING_GATE_PLATE_POSITION)) {
+                prompted = true;
                 setOverlayState({ kind: 'guided-prompt' });
+            } else if (steps === INTRO_STEP_THRESHOLD) {
+                setOverlayState({ kind: 'hall-intro' });
             }
-        }
+        });
+    }, []);
 
-        previousPositionRef.current = { level, position };
-    }, [
-        gamePhase,
-        guidedCompleted,
-        guidedPromptResolved,
-        hallIntroSeen,
-        level,
-        overlayState.kind,
-        party.length,
-        position,
-    ]);
-
+    const active = overlayState.kind !== 'hidden';
     useEffect(() => {
-        if (
-            hallTutorialEligibleRef.current &&
-            !hallIntroSeen &&
-            hallStepCount >= INTRO_STEP_THRESHOLD &&
-            overlayState.kind === 'hidden'
-        ) {
-            setHallIntroSeen(true);
-            setOverlayState({ kind: 'hall-intro' });
-        }
-    }, [hallIntroSeen, hallStepCount, overlayState.kind]);
+        if (!active) return;
+        const { setTutorialOverlayActive } = useStore.getState();
+        setTutorialOverlayActive(true);
+        return () => setTutorialOverlayActive(false);
+    }, [active]);
 
+    const zone = overlayState.kind === 'guided' ? guidedSteps[overlayState.stepIndex].zone : null;
     useEffect(() => {
-        const active = overlayState.kind !== 'hidden';
-        if (tutorialOverlayActive !== active) {
-            setTutorialOverlayActive(active);
-        }
-    }, [overlayState.kind, setTutorialOverlayActive, tutorialOverlayActive]);
-
-    useEffect(() => {
-        if (overlayState.kind !== 'guided') {
-            setHighlightRect(null);
-            return;
-        }
-
-        const step = guidedSteps[overlayState.stepIndex];
-        const measure = () => {
-            setHighlightRect(step ? getTutorialZoneRect(step.zone) : null);
-        };
-
-        measure();
+        if (!zone) return;
+        const measure = () => setHighlightRect(getTutorialZoneRect(zone));
         const rafId = window.requestAnimationFrame(measure);
         window.addEventListener('resize', measure);
         return () => {
             window.cancelAnimationFrame(rafId);
             window.removeEventListener('resize', measure);
         };
-    }, [guidedSteps, overlayState]);
+    }, [zone]);
 
-    useEffect(() => {
-        return () => {
-            if (tutorialOverlayActive) {
-                setTutorialOverlayActive(false);
-            }
-        };
-    }, [setTutorialOverlayActive, tutorialOverlayActive]);
+    if (overlayState.kind === 'hidden') return null;
 
-    if (overlayState.kind === 'hidden' || gamePhase === 'title') {
-        return null;
-    }
+    const showGuidedStep = (stepIndex: number) => {
+        setHighlightRect(getTutorialZoneRect(guidedSteps[stepIndex].zone));
+        setOverlayState({ kind: 'guided', stepIndex });
+    };
 
     const advanceGuidedStep = () => {
         if (overlayState.kind !== 'guided') return;
         const nextStepIndex = overlayState.stepIndex + 1;
         if (nextStepIndex >= guidedSteps.length) {
-            setGuidedCompleted(true);
             setOverlayState({ kind: 'hidden' });
             return;
         }
-        setOverlayState({ kind: 'guided', stepIndex: nextStepIndex });
+        showGuidedStep(nextStepIndex);
     };
 
     const centerPanelStyle: React.CSSProperties = {
@@ -336,10 +246,7 @@ export const GameplayTutorialOverlay: React.FC = () => {
                     <div style={{ fontSize: 20, lineHeight: 1.65 }}>{text.guidedPromptMessage}</div>
                     <div style={{ display: 'flex', justifyContent: 'center', gap: 16, marginTop: 28 }}>
                         <button
-                            onClick={() => {
-                                setGuidedCompleted(true);
-                                setOverlayState({ kind: 'hidden' });
-                            }}
+                            onClick={() => setOverlayState({ kind: 'hidden' })}
                             style={{
                                 padding: '10px 24px',
                                 borderRadius: 999,
@@ -353,7 +260,7 @@ export const GameplayTutorialOverlay: React.FC = () => {
                             {text.no}
                         </button>
                         <button
-                            onClick={() => setOverlayState({ kind: 'guided', stepIndex: 0 })}
+                            onClick={() => showGuidedStep(0)}
                             style={{
                                 padding: '10px 24px',
                                 borderRadius: 999,

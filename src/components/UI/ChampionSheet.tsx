@@ -25,7 +25,7 @@ import type { Direction } from '../../engine/runtimeTypes';
 import type { EquipSlotKey } from '../../types/items';
 import type { FloorItem, ChampionEquipment } from '../../types/game';
 import { getEquippedItemImage, getInventoryItemImage } from '../../data/itemImages';
-import { canDrinkFromContainer, canFillWaterContainer, getWaterContainerState, isWaterContainer } from '../../data/waterContainers';
+import { canDrinkFromContainer, canFillWaterContainer, isWaterContainer } from '../../data/waterContainers';
 import { itemsPath, miscPath } from '../../data/assetPaths';
 import { playPlate } from '../../engine/sounds';
 import {
@@ -38,6 +38,7 @@ import { getDragPayload, setDragPayload, type DragPayload } from './dragPayload'
 import { useI18n } from '../../i18n';
 import {
     getEquippableSlots,
+    getItemWeight,
     getTotalWeight,
     getChampionMaxLoad,
     getEffectiveChampionStatsWithBonuses,
@@ -180,11 +181,9 @@ function isConsumable(item: FloorItem): boolean {
 // Item thumbnail
 const ItemThumb: React.FC<{ item: FloorItem; size?: number; equipped?: boolean }> = ({ item, size = 32, equipped = false }) => {
     const torchBurnStart = useStore(s => s.torchBurnStart);
-    const paused = useStore(s => s.paused);
-    const pausedAt = useStore(s => s.pausedAt ?? null);
-    const imageNow = paused && typeof pausedAt === 'number' ? pausedAt : Date.now();
+    const pausedAt = useStore(s => s.paused ? s.pausedAt ?? undefined : undefined);
     const src = equipped
-        ? getEquippedItemImage(item, torchBurnStart, imageNow)
+        ? getEquippedItemImage(item, torchBurnStart, pausedAt)
         : getInventoryItemImage(item);
     return (
         <img
@@ -291,33 +290,55 @@ const EquipSlot: React.FC<{
     );
 };
 
-// Scroll reader
+// Item inspection. Mirrors the original game's object panel: name, weight, and
+// a "consumable" line for anything that can be eaten or drunk. Hidden values such
+// as damage, protection and nutrition stay hidden, as on the Atari ST.
+function buildInspectLines(
+    item: FloorItem,
+    text: ReturnType<typeof useI18n>['championSheet'],
+): string[] {
+    const lines = [text.inspectDetails.weighs(formatWeight(getItemWeight(item)), text.weightUnit)];
+    if (isConsumable(item) || isWaterContainer(item)) lines.push(text.inspectDetails.consumable);
+    return lines;
+}
+
 const InspectPopup: React.FC<{
     item: FloorItem;
     onClose: () => void;
     text: ReturnType<typeof useI18n>['championSheet'];
-}> = ({ item, onClose, text }) => (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 400 }}>
-        <div onClick={e => e.stopPropagation()} style={{ width: 340, background: 'linear-gradient(160deg, #1a1408, #241c08)', border: `1px solid ${T.gold}`, borderRadius: 8, padding: 28, fontFamily: '"Courier New", monospace', color: T.cream }}>
-            <div style={{ fontSize: 10, letterSpacing: 4, color: T.goldDim, textAlign: 'center', marginBottom: 14 }}>
-                {(getWaterContainerState(item) ? text.inspect : text.scroll).toUpperCase()}
+}> = ({ item, onClose, text }) => {
+    const isScroll = item.category === 'Scroll';
+    const lines = buildInspectLines(item, text);
+    const scrollText = isScroll
+        ? (item.rawName && !/^[A-Za-z]+_\d+$/.test(item.rawName) ? item.rawName : text.unreadableRunes)
+        : null;
+    return (
+        <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 400 }}>
+            <div onClick={e => e.stopPropagation()} style={{ width: 360, background: 'linear-gradient(160deg, #1a1408, #241c08)', border: `1px solid ${T.gold}`, borderRadius: 8, padding: 28, fontFamily: '"Courier New", monospace', color: T.cream }}>
+                <div style={{ fontSize: 10, letterSpacing: 4, color: T.goldDim, textAlign: 'center', marginBottom: 14 }}>
+                    {(isScroll ? text.scroll : text.inspect).toUpperCase()}
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 10 }}>
+                    <div style={{ width: 64, height: 64, position: 'relative', background: T.slotBg, borderRadius: 4, border: `1px solid ${T.panelBorder}` }}>
+                        <ItemThumb item={item} size={56} />
+                    </div>
+                </div>
+                <div style={{ fontSize: 15, fontWeight: 'bold', textAlign: 'center', marginBottom: 14, color: T.gold }}>{getItemName(item)}</div>
+                {scrollText && (
+                    <div style={{ fontSize: 12, lineHeight: 1.8, color: T.creamDim, textAlign: 'center', fontStyle: 'italic', whiteSpace: 'pre-line', marginBottom: 12 }}>
+                        {scrollText}
+                    </div>
+                )}
+                <div style={{ fontSize: 12, lineHeight: 1.8, color: T.cream, textAlign: 'center', letterSpacing: 1 }}>
+                    {lines.map((line) => (
+                        <div key={line}>{line.toUpperCase()}</div>
+                    ))}
+                </div>
+                <button onClick={onClose} style={{ display: 'block', margin: '20px auto 0', background: 'none', border: `1px solid ${T.goldDim}`, borderRadius: 4, color: T.goldDim, fontSize: 11, letterSpacing: 2, cursor: 'pointer', padding: '6px 20px', fontFamily: '"Courier New", monospace' }}>{text.close.toUpperCase()}</button>
             </div>
-            <div style={{ fontSize: 15, fontWeight: 'bold', textAlign: 'center', marginBottom: 18, color: T.gold }}>{getItemName(item)}</div>
-            <div style={{ fontSize: 12, lineHeight: 1.8, color: T.creamDim, textAlign: 'center', fontStyle: 'italic', whiteSpace: 'pre-line' }}>
-                {(() => {
-                    const waterState = getWaterContainerState(item);
-                    if (waterState) {
-                        return waterState.charges > 0
-                            ? text.waterRations(waterState.charges, waterState.maxCharges)
-                            : text.waterEmpty;
-                    }
-                    return item.rawName && !/^[A-Za-z]+_\d+$/.test(item.rawName) ? item.rawName : text.unreadableRunes;
-                })()}
-            </div>
-            <button onClick={onClose} style={{ display: 'block', margin: '20px auto 0', background: 'none', border: `1px solid ${T.goldDim}`, borderRadius: 4, color: T.goldDim, fontSize: 11, letterSpacing: 2, cursor: 'pointer', padding: '6px 20px', fontFamily: '"Courier New", monospace' }}>{text.close.toUpperCase()}</button>
         </div>
-    </div>
-);
+    );
+};
 
 // Interactive drop zone (eye / mouth)
 const DropZone: React.FC<{
@@ -588,8 +609,8 @@ export const ChampionSheet: React.FC = () => {
     const wallContextGlyphs = text.wallContextGlyphs;
     const {
         activePartyMemberId, party, level, position, direction,
-        closePartyMember, openPartyMember, removeFromParty,
-        championInventories, championEquipment, championVitals, championXP, firedSensors,
+        closePartyMember, openPartyMember,
+        championInventories, championEquipment, championVitals, championXP,
         equipItem, unequipItem, dropItem, dropCarriedItem, giveItem, giveEquippedItem,
         storeItemInContainer, takeContainerItem, giveContainerItem, equipContainerItem, dropContainerItem, sleeping,
         useItem: consumeItem, drinkFromFountain, fillWaterContainer, sleep, saveGame, showTransientMessage, useItemOnFrontWall: frontWallItemAction,
@@ -601,12 +622,10 @@ export const ChampionSheet: React.FC = () => {
         direction: state.direction,
         closePartyMember: state.closePartyMember,
         openPartyMember: state.openPartyMember,
-        removeFromParty: state.removeFromParty,
         championInventories: state.championInventories,
         championEquipment: state.championEquipment,
         championVitals: state.championVitals,
         championXP: state.championXP,
-        firedSensors: state.firedSensors,
         equipItem: state.equipItem,
         unequipItem: state.unequipItem,
         dropItem: state.dropItem,
@@ -635,7 +654,7 @@ export const ChampionSheet: React.FC = () => {
     const saveFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const validSlots = new Set<EquipSlotKey>(draggingItem ? getEquippableSlots(draggingItem) : []);
-    const highlightEye   = draggingItem?.category === 'Scroll' || (draggingItem ? isWaterContainer(draggingItem) : false);
+    const highlightEye   = draggingItem !== null;
 
     const handleDragBegin = (p: DragPayload, localEquip: ChampionEquipment, localInv: FloorItem[]) => {
         const item = p.fromSlot === 'inventory'
@@ -726,7 +745,6 @@ export const ChampionSheet: React.FC = () => {
         level,
         position,
         direction,
-        firedSensors,
         getTileAt: (mapLevel, tileX, tileY) => getGameMap(mapLevel).tiles[tileY]?.[tileX],
         hasEffectiveOriginalWallOverlayAt,
         isAltarWallFace: isAltarWallFaceSystem,
@@ -763,7 +781,6 @@ export const ChampionSheet: React.FC = () => {
             : frontWallMechanismUsesReceptaclePresentation
                 ? text.receptacleTitle
                 : text.lockTitle;
-    const canDismissChampion = frontWallContext.canDismissChampion;
     const highlightMouth = draggingItem
         ? isConsumable(draggingItem) || (facingFountain && canFillWaterContainer(draggingItem))
         : false;
@@ -784,11 +801,7 @@ export const ChampionSheet: React.FC = () => {
         const item = getDraggedItem(payload);
         return !!item && isConsumable(item);
     };
-    const canDropInspectableOnEye = (payload: DragPayload) => {
-        if (payload.fromSlot === 'container') return false;
-        const item = getDraggedItem(payload);
-        return !!item && (item.category === 'Scroll' || isWaterContainer(item));
-    };
+    const canDropInspectableOnEye = (payload: DragPayload) => !!getDraggedItem(payload);
     const canDropContainerOnFountain = (payload: DragPayload) => {
         if (payload.fromSlot === 'container') return false;
         const item = getDraggedItem(payload);
@@ -908,13 +921,12 @@ export const ChampionSheet: React.FC = () => {
         clearDragState();
     };
 
+    /** Drop any item on the eye to look at it; the item goes back where it came from. */
     const handleReadScroll = (payload: DragPayload) => {
         const item = getDraggedItem(payload);
         if (!item) return;
-        if (item.category === 'Scroll' || isWaterContainer(item)) {
-            setInspectedItem(item);
-            clearDragState();
-        }
+        setInspectedItem(item);
+        clearDragState();
     };
 
     const handleDrinkAtFountain = () => {
@@ -981,7 +993,13 @@ export const ChampionSheet: React.FC = () => {
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                         <button
                             data-sleep-toggle="true"
-                            onClick={() => sleep()}
+                            onClick={() => {
+                                // As in the original: sleeping closes the sheet so the
+                                // party bar stays visible under the Zzz screen.
+                                const wasSleeping = sleeping;
+                                sleep();
+                                if (!wasSleeping) closePartyMember();
+                            }}
                             title={text.sleepTitle}
                             style={{
                                 width: 36,
@@ -1266,15 +1284,6 @@ export const ChampionSheet: React.FC = () => {
                         </div>
                     </div>
                 </div>
-
-                {canDismissChampion && (
-                    <div style={{ marginTop: 10, paddingTop: 8, borderTop: `1px solid ${T.goldDim}`, display: 'flex', justifyContent: 'flex-end' }}>
-                        <button onClick={() => { removeFromParty(champion.id); closePartyMember(); }}
-                            style={{ padding: '6px 14px', background: 'rgba(80,10,10,0.8)', border: `1px solid ${T.red}`, borderRadius: 4, color: '#ffaaaa', fontSize: 11, letterSpacing: 2, cursor: 'pointer', fontFamily: '"Courier New", monospace' }}>
-                            {text.dismiss}
-                        </button>
-                    </div>
-                )}
             </div>
 
             {inspectedItem && <InspectPopup item={inspectedItem} onClose={() => setInspectedItem(null)} text={text} />}

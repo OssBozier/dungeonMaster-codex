@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { formatKeybinding } from '../../engine/options';
+import { formatKeybinding, KEYPAD_ACTIONS, keypadBinding } from '../../engine/options';
 import type { GameAction } from '../../engine/runtimeTypes';
 import type { Locale, Translations } from '../../i18n';
 
@@ -216,6 +216,7 @@ export const HudOptionsModal: React.FC<{
                             <div style={{ display: 'grid', gap: 10 }}>
                                 {MOVEMENT_ACTIONS.map(({ action, icon }) => {
                                     const bindings = keybindings[action] ?? [];
+                                    const pad = Object.keys(KEYPAD_ACTIONS).find(code => KEYPAD_ACTIONS[code] === action);
                                     return (
                                         <div
                                             key={action}
@@ -247,6 +248,9 @@ export const HudOptionsModal: React.FC<{
                                             </div>
                                             <div style={{ fontSize: 14, color: '#ecd9a8' }}>
                                                 {text.actionLabels[action]}
+                                                {pad && bindings[0] && keypadBinding(pad, keybindings) === bindings[0] && !bindings.includes(pad) && (
+                                                    <small style={{ marginLeft: 8, color: '#d7b36a' }}>{formatKeybinding([pad])}</small>
+                                                )}
                                             </div>
                                             {[0, 1].map((slotIndex) => {
                                                 const waiting = rebindingTarget?.action === action && rebindingTarget.slot === slotIndex;

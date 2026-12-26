@@ -119,8 +119,11 @@ const FormationSilhouette: React.FC<{
             onDragEnd={onDragEnd}
             title={champion ? HUD_TEXT.party.formationPosition(champion.name, slotIndex + 1) : HUD_TEXT.party.position(slotIndex + 1)}
             style={{
-                width: 52,
-                height: 52,
+                width: '100%',
+                maxWidth: 56,
+                minWidth: 0,
+                boxSizing: 'border-box',
+                aspectRatio: '1',
                 borderRadius: 8,
                 border: `2px solid ${isDragOver ? '#f0d060' : champion ? color : 'rgba(212,184,112,0.34)'}`,
                 background: isDragOver ? 'rgba(240,208,96,0.12)' : 'rgba(0,0,0,0.92)',
@@ -169,10 +172,8 @@ const HandSlot: React.FC<{
     onFloorDrop,
 }) => {
     const torchBurnStart = useStore((state) => state.torchBurnStart);
-    const paused = useStore((state) => state.paused);
-    const pausedAt = useStore((state) => state.pausedAt ?? null);
-    const imageNow = paused && typeof pausedAt === 'number' ? pausedAt : Date.now();
-    const imageSrc = item ? getEquippedItemImage(item, torchBurnStart, imageNow) : null;
+    const pausedAt = useStore((state) => state.paused ? state.pausedAt ?? undefined : undefined);
+    const imageSrc = item ? getEquippedItemImage(item, torchBurnStart, pausedAt) : null;
     const emptyHandImageSrc = !item ? EMPTY_HAND_IMAGES[slotKey] : null;
 
     return (
@@ -743,7 +744,7 @@ export const HudPartyPanel: React.FC<{
         <div style={panelStyle} data-tutorial-zone="party-panel">
             <style>{LEVEL_UP_STYLE}</style>
             <div style={{ display: 'flex', gap: 6, alignItems: 'stretch' }}>
-                <div style={{ flex: '0 0 80%', display: 'flex', gap: 4, minWidth: 0 }} data-tutorial-zone="party-portraits">
+                <div style={{ flex: '1 1 0', display: 'flex', gap: 4, minWidth: 0 }} data-tutorial-zone="party-portraits">
                     {[0, 1, 2, 3].map((index) => (
                         <div key={index} style={{ flex: '1 1 20%', minWidth: 0, display: 'flex', justifyContent: 'center' }}>
                             <ChampionCard

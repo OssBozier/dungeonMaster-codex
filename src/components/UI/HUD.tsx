@@ -43,6 +43,10 @@ import {
     setPreparedHudRunes,
 } from './hudDerivedState';
 import { recordChampionStatHighlights, type HighlightStatKey } from './championStatHighlights';
+import {
+    bufferMovementTap, movementBlocked, validMovementTap, type HeldMovementKey, type MovementTap,
+} from './movementTap';
+import { useDevOverlaysEnabled } from '../../devOverlays';
 import { isChampionInRearRank, resolveAttackFrontContext } from '../../engine/systems/attackFrontContext';
 
 const ManualModal = lazy(() =>
@@ -53,7 +57,6 @@ const HudOptionsModal = lazy(() =>
     import('./HudOptionsModal').then((module) => ({ default: module.HudOptionsModal })),
 );
 
-const DEV_PERF_PANEL_ENABLED = import.meta.env.DEV;
 
 type DevPerformanceSnapshot = {
     fps: number | null;
@@ -538,7 +541,6 @@ const MoveBtn: React.FC<{
 );
 
 type RebindingTarget = { action: GameAction; slot: 0 | 1 };
-type HeldMovementKey = 'fwd' | 'bck' | 'sl' | 'sr';
 
 const HELD_MOVEMENT_REPEAT_MS = 60;
 const LEVEL_UP_HIGHLIGHT_MS = 30_000;
@@ -584,7 +586,7 @@ export const HUD = () => {
         damageEvents, optionsModalOpen, openOptionsModal, closeOptionsModal, setGameOptions,
         buildSaveExportPayload, saveGame,
         activeFloorDrag, inventoryFullFeedback, pickupItemToChampion, pickupItemToChampionSlot, endFloorDrag, giveItem, giveEquippedItem, equipItem,
-        openDoors, openWalls, openPits, openTeleporters, paused, tutorialOverlayActive,
+        openDoors, openWalls, openPits, openTeleporters, paused, sleeping, tutorialOverlayActive,
     } = useStore(useShallow((state) => ({
         party: state.party,
         level: state.level,
@@ -630,6 +632,7 @@ export const HUD = () => {
         openPits: state.openPits,
         openTeleporters: state.openTeleporters,
         paused: state.paused,
+        sleeping: state.sleeping,
         tutorialOverlayActive: state.tutorialOverlayActive,
     })));
     const currentMap = getGameMap(level);
@@ -659,6 +662,7 @@ export const HUD = () => {
     // Flash
     const [flashKey, setFlashKey] = useState<string | null>(null);
     const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const pendingTapRef = useRef<MovementTap | null>(null);
     const heldMovementKeysRef = useRef<HeldMovementKey[]>([]);
     const heldMovementFrameRef = useRef<number | null>(null);
     const heldMovementLastAttemptAtRef = useRef(0);
@@ -819,6 +823,7 @@ export const HUD = () => {
     }, [party, championXP, championTemporaryXP]);
 
     const flash = useCallback((key: string, action: () => void) => {
+        pendingTapRef.current = null;
         action();
         if (flashTimer.current) clearTimeout(flashTimer.current);
         setFlashKey(key);
@@ -828,7 +833,7 @@ export const HUD = () => {
     // Like flash but also plays wall-bump feedback for blocked movement actions
     const move = useCallback((key: string, action: () => void) => {
         const runtimeState = useStore.getState();
-        if (runtimeState.paused || runtimeState.tutorialOverlayActive) return;
+        if (movementBlocked(runtimeState)) return;
         const cooldown = runtimeState.movementCooldown;
         if (Number.isFinite(cooldown) && cooldown > 0) return;
         const posBefore = runtimeState.position;
@@ -867,21 +872,29 @@ export const HUD = () => {
 
     const clearHeldMovementState = useCallback(() => {
         heldMovementKeysRef.current = [];
+        pendingTapRef.current = null;
         stopHeldMovementLoop();
     }, [stopHeldMovementLoop]);
 
     const processHeldMovementFrame = useCallback((now: number) => {
-        const activeKey = heldMovementKeysRef.current[heldMovementKeysRef.current.length - 1];
+        const state = useStore.getState();
+        if (movementBlocked(state)) {
+            clearHeldMovementState();
+            return;
+        }
+        const pending = pendingTapRef.current;
+        if (pending && !validMovementTap(pending, state, now)) pendingTapRef.current = null;
+        const activeKey = pendingTapRef.current?.key ?? heldMovementKeysRef.current.at(-1);
         if (!activeKey) {
             heldMovementFrameRef.current = null;
             return;
         }
 
-        const cooldown = useStore.getState().movementCooldown;
         if (
-            (!Number.isFinite(cooldown) || cooldown <= 0) &&
-            now - heldMovementLastAttemptAtRef.current >= HELD_MOVEMENT_REPEAT_MS
+            state.movementCooldown <= 0 &&
+            (pendingTapRef.current || now - heldMovementLastAttemptAtRef.current >= HELD_MOVEMENT_REPEAT_MS)
         ) {
+            pendingTapRef.current = null;
             heldMovementLastAttemptAtRef.current = now;
             runHeldMovement(activeKey);
         }
@@ -889,7 +902,7 @@ export const HUD = () => {
         heldMovementFrameRef.current = window.requestAnimationFrame((nextNow) => {
             processHeldMovementFrameRef.current(nextNow);
         });
-    }, [runHeldMovement]);
+    }, [clearHeldMovementState, runHeldMovement]);
 
     useEffect(() => {
         processHeldMovementFrameRef.current = processHeldMovementFrame;
@@ -902,13 +915,25 @@ export const HUD = () => {
         });
     }, []);
 
+    const requestMovement = useCallback((key: HeldMovementKey) => {
+        const now = performance.now();
+        const state = useStore.getState();
+        pendingTapRef.current = bufferMovementTap(state, key, now);
+        if (pendingTapRef.current) {
+            ensureHeldMovementLoop();
+        } else if (state.movementCooldown <= 0) {
+            heldMovementLastAttemptAtRef.current = now;
+            runHeldMovement(key);
+        }
+    }, [ensureHeldMovementLoop, runHeldMovement]);
+
     const setHeldMovementPressed = useCallback((key: HeldMovementKey, pressed: boolean) => {
         const currentKeys = heldMovementKeysRef.current;
         heldMovementKeysRef.current = pressed
             ? [...removeHeldMovementKey(currentKeys, key), key]
             : removeHeldMovementKey(currentKeys, key);
 
-        if (heldMovementKeysRef.current.length === 0) {
+        if (heldMovementKeysRef.current.length === 0 && !pendingTapRef.current) {
             stopHeldMovementLoop();
             return;
         }
@@ -934,10 +959,9 @@ export const HUD = () => {
             const heldMovementKey = resolveHeldMovementKey(e.key);
             if (heldMovementKey) {
                 e.preventDefault();
-                if (heldMovementKeysRef.current.includes(heldMovementKey)) return;
+                if (e.repeat || movementBlocked(useStore.getState()) || heldMovementKeysRef.current.includes(heldMovementKey)) return;
                 setHeldMovementPressed(heldMovementKey, true);
-                heldMovementLastAttemptAtRef.current = performance.now();
-                runHeldMovement(heldMovementKey);
+                requestMovement(heldMovementKey);
                 return;
             }
 
@@ -966,7 +990,7 @@ export const HUD = () => {
         optionsModalOpen,
         paused,
         resolveHeldMovementKey,
-        runHeldMovement,
+        requestMovement,
         setHeldMovementPressed,
         tutorialOverlayActive,
         tutorialModalOpen,
@@ -975,9 +999,9 @@ export const HUD = () => {
     ]);
 
     useEffect(() => {
-        if (!optionsModalOpen && !tutorialModalOpen && !tutorialOverlayActive) return;
+        if (!sleeping && !paused && !optionsModalOpen && !tutorialModalOpen && !tutorialOverlayActive) return;
         clearHeldMovementState();
-    }, [clearHeldMovementState, optionsModalOpen, tutorialModalOpen, tutorialOverlayActive]);
+    }, [clearHeldMovementState, sleeping, paused, optionsModalOpen, tutorialModalOpen, tutorialOverlayActive]);
 
     useEffect(() => () => {
         clearHeldMovementState();
@@ -1031,6 +1055,7 @@ export const HUD = () => {
     const [itemDropOver, setItemDropOver] = useState<number | null>(null);
     const [handDropOver, setHandDropOver] = useState<string | null>(null);
     const [activeSpellCasterId, setActiveSpellCasterId] = useState<number | null>(() => party[selectedChampionIndex]?.id ?? party[0]?.id ?? null);
+    const devOverlaysEnabled = useDevOverlaysEnabled();
 
     useEffect(() => {
         const clearItemDropState = () => {
@@ -1245,18 +1270,18 @@ export const HUD = () => {
                     data-tutorial-zone="movement-grid"
                     >
                         <MoveBtn label={'\u21ba'} flash={flashKey === 'tl'}  title={`${text.actionLabels.turnLeft} (${formatKeybinding(gameOptions.keybindings.turnLeft)})`} onClick={() => flash('tl',  turnLeft)} />
-                        <MoveBtn label={'\u2191'} flash={flashKey === 'fwd'} title={`${text.actionLabels.moveForward} (${formatKeybinding(gameOptions.keybindings.moveForward)})`} onClick={() => move('fwd', moveForward)} />
+                        <MoveBtn label={'\u2191'} flash={flashKey === 'fwd'} title={`${text.actionLabels.moveForward} (${formatKeybinding(gameOptions.keybindings.moveForward)})`} onClick={() => requestMovement('fwd')} />
                         <MoveBtn label={'\u21bb'} flash={flashKey === 'tr'}  title={`${text.actionLabels.turnRight} (${formatKeybinding(gameOptions.keybindings.turnRight)})`} onClick={() => flash('tr',  turnRight)} />
-                        <MoveBtn label={'\u2190'} flash={flashKey === 'sl'}  title={`${text.actionLabels.strafeLeft} (${formatKeybinding(gameOptions.keybindings.strafeLeft)})`} onClick={() => move('sl',  strafeLeft)} />
-                        <MoveBtn label={'\u2193'} flash={flashKey === 'bck'} title={`${text.actionLabels.moveBackward} (${formatKeybinding(gameOptions.keybindings.moveBackward)})`} onClick={() => move('bck', moveBackward)} />
-                        <MoveBtn label={'\u2192'} flash={flashKey === 'sr'}  title={`${text.actionLabels.strafeRight} (${formatKeybinding(gameOptions.keybindings.strafeRight)})`} onClick={() => move('sr',  strafeRight)} />
+                        <MoveBtn label={'\u2190'} flash={flashKey === 'sl'}  title={`${text.actionLabels.strafeLeft} (${formatKeybinding(gameOptions.keybindings.strafeLeft)})`} onClick={() => requestMovement('sl')} />
+                        <MoveBtn label={'\u2193'} flash={flashKey === 'bck'} title={`${text.actionLabels.moveBackward} (${formatKeybinding(gameOptions.keybindings.moveBackward)})`} onClick={() => requestMovement('bck')} />
+                        <MoveBtn label={'\u2192'} flash={flashKey === 'sr'}  title={`${text.actionLabels.strafeRight} (${formatKeybinding(gameOptions.keybindings.strafeRight)})`} onClick={() => requestMovement('sr')} />
                     </div>
                 </div>
             </div>
 
             <div style={{ flex: 1 }} />
 
-            {DEV_PERF_PANEL_ENABLED && <DevPerformancePanel />}
+            {devOverlaysEnabled && <DevPerformancePanel />}
 
             {/* Debug */}
             <div style={{ fontSize: 10, color: '#993322', fontFamily: 'monospace', textAlign: 'center', opacity: 0.6 }}>

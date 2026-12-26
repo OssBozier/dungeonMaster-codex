@@ -46,7 +46,6 @@ export type ChampionSheetFrontWallContext<TMechanism> = {
     facingFountain: boolean;
     facingAltar: boolean;
     frontWallItemMechanism: TMechanism | null;
-    canDismissChampion: boolean;
 };
 
 type PartyChampionLike = {
@@ -256,14 +255,13 @@ export function buildChampionSheetFrontWallContext<TMechanism>(args: {
     level: number;
     position: [number, number];
     direction: Direction;
-    firedSensors: Set<string>;
     getTileAt: (level: number, tileX: number, tileY: number) => GameTile | undefined;
     hasEffectiveOriginalWallOverlayAt: (level: number, tileX: number, tileY: number, face: CardinalDir, overlayName: string) => boolean;
     isAltarWallFace: (level: number, tileX: number, tileY: number, face: CardinalDir, getTileAt: (level: number, tileX: number, tileY: number) => GameTile | undefined) => boolean;
     getMechanismsAtFace: (level: number, tileX: number, tileY: number, face: CardinalDir) => TMechanism[];
     isFrontWallMechanism: (mechanism: TMechanism) => boolean;
 }): ChampionSheetFrontWallContext<TMechanism> {
-    const { direction, firedSensors, getMechanismsAtFace, getTileAt, hasEffectiveOriginalWallOverlayAt, isAltarWallFace, isFrontWallMechanism, level, position } = args;
+    const { direction, getMechanismsAtFace, getTileAt, hasEffectiveOriginalWallOverlayAt, isAltarWallFace, isFrontWallMechanism, level, position } = args;
     const frontTileY = direction === 'NORTH' ? position[0] - 1 : direction === 'SOUTH' ? position[0] + 1 : position[0];
     const frontTileX = direction === 'EAST' ? position[1] + 1 : direction === 'WEST' ? position[1] - 1 : position[1];
     const frontWallFace: CardinalDir = direction === 'NORTH' ? 'South' : direction === 'SOUTH' ? 'North' : direction === 'EAST' ? 'West' : 'East';
@@ -282,7 +280,6 @@ export function buildChampionSheetFrontWallContext<TMechanism>(args: {
         facingFountain,
         facingAltar,
         frontWallItemMechanism,
-        canDismissChampion: level === 0 && !firedSensors.has('0_64'),
     };
 }
 
