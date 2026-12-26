@@ -50,4 +50,9 @@ const testFiles = readdirSync(path.join(outDir, 'tests'), { recursive: true, wit
   .filter((entry) => entry.isFile() && entry.name.endsWith('.test.js'))
   .map((entry) => path.join(entry.parentPath, entry.name));
 
-run(process.execPath, ['--test', '--test-concurrency=1', '--test-isolation=none', ...testFiles]);
+// Node 22.15 exposes the isolation switch under its experimental name.
+const isolationFlag = process.allowedNodeEnvironmentFlags.has('--test-isolation')
+  ? '--test-isolation=none'
+  : '--experimental-test-isolation=none';
+
+run(process.execPath, ['--test', '--test-concurrency=1', isolationFlag, ...testFiles]);
