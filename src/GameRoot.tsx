@@ -11,9 +11,11 @@ import {
 import { TitleScreen } from './components/UI/TitleScreen';
 import { GameOverScreen } from './components/UI/GameOverScreen';
 import { GameplayTutorialOverlay } from './components/UI/GameplayTutorialOverlay';
+import { SleepOverlay } from './components/UI/SleepOverlay';
+import { DEV_OVERLAYS_TOGGLE_KEY, toggleDevOverlays } from './devOverlays';
 import { useStore } from './engine/store';
 import { preloadAllSounds } from './engine/sounds';
-import { clampFrameDeltaSeconds } from './engine/time';
+import { createGameplayClock } from './engine/time';
 import {
   getDungeonMapIndicesSync,
   preloadDungeonBootstrapData,
@@ -213,6 +215,7 @@ function GameRoot() {
   useEffect(() => {
     let rafId: number;
     let cancelled = false;
+    const runFrame = createGameplayClock(useStore.getState, tickGameplayFrame);
 
     const tick = (now: number) => {
       if (cancelled) {
@@ -230,9 +233,7 @@ function GameRoot() {
       tickInFlightRef.current = true;
       try {
         if (lastTimeRef.current !== null) {
-          const delta = clampFrameDeltaSeconds((now - lastTimeRef.current) / 1000);
-          const wallClockNow = Date.now();
-          tickGameplayFrame(delta, wallClockNow);
+          runFrame((now - lastTimeRef.current) / 1000, Date.now());
         }
 
         lastTimeRef.current = now;
@@ -407,9 +408,30 @@ function GameRoot() {
   }, [gamePhase, level]);
 
   useEffect(() => {
+    // Intercept wake presses before the HUD, including auto-repeat until release.
+    const wakeKeys = new Set<string>();
+    const captureWake = (e: KeyboardEvent) => {
+      const key = e.code || e.key;
+      const state = useStore.getState();
+      if (!e.repeat) wakeKeys.delete(key);
+      if (!wakeKeys.has(key)) {
+        if (!state.sleeping || state.tutorialOverlayActive || e.key === DEV_OVERLAYS_TOGGLE_KEY) return;
+        wakeKeys.add(key);
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (state.sleeping && !e.repeat) wakeUp();
+    };
+    const releaseWake = (e: KeyboardEvent) => { wakeKeys.delete(e.code || e.key); };
     const handleKeyDown = (e: KeyboardEvent) => {
       const state = useStore.getState();
       if (state.tutorialOverlayActive) {
+        return;
+      }
+      if (e.key === DEV_OVERLAYS_TOGGLE_KEY) {
+        e.preventDefault();
+        const enabled = toggleDevOverlays();
+        state.showTransientMessage(enabled ? text.devOverlaysOn : text.devOverlaysOff, true);
         return;
       }
       if (e.key === 'Escape') {
@@ -427,28 +449,17 @@ function GameRoot() {
         togglePause();
         return;
       }
-      if (state.paused) return;
-      wakeUp();
     };
 
-    const handlePointerDown = (event: PointerEvent) => {
-      const state = useStore.getState();
-      if (state.tutorialOverlayActive) return;
-      const target = event.target;
-      if (target instanceof Element && target.closest('[data-sleep-toggle="true"]')) {
-        return;
-      }
-      if (state.paused) return;
-      wakeUp();
-    };
-
+    window.addEventListener('keydown', captureWake, true);
+    window.addEventListener('keyup', releaseWake, true);
     window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('pointerdown', handlePointerDown);
     return () => {
+      window.removeEventListener('keydown', captureWake, true);
+      window.removeEventListener('keyup', releaseWake, true);
       window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('pointerdown', handlePointerDown);
     };
-  }, [closeMirror, closePartyMember, togglePause, wakeUp, tutorialOverlayActive]);
+  }, [closeMirror, closePartyMember, togglePause, wakeUp, tutorialOverlayActive, text]);
 
   return (
     <div className="app">
@@ -542,6 +553,7 @@ function GameRoot() {
           <>
             <DungeonScene />
             <HUD />
+            <SleepOverlay />
             <GameplayTutorialOverlay />
             {gamePhase === 'mirror_open' && <MirrorPopup />}
             {activePartyMemberId !== null && (

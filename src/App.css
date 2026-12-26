@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;700&display=swap');
-
 :root {
   --primary-color: #d41111;
   --bg-dark: #000;
@@ -9,6 +7,12 @@
 /* Prevent post-processing artefacts on the 3D canvas only */
 canvas {
   box-shadow: none !important;
+}
+
+/* Centre the camera in the playable area. The HUD occupies the right 33vw.
+   Leave fullscreen cinematics alone when the movement panel is absent. */
+.app:has([data-tutorial-zone="movement-grid"]) > div:has(> div > div > canvas) {
+  max-width: 67vw;
 }
 
 html,
@@ -21,6 +25,22 @@ body,
   height: 100vh;
   background: black !important;
   overflow: hidden;
+}
+
+/* Fit the two attack columns inside their half of the HUD. Fixed-width
+   slots otherwise intercept clicks on the adjacent movement buttons. */
+[data-tutorial-zone="combat-grid"] > div {
+  grid-template-columns: repeat(2, minmax(0, 128px)) !important;
+}
+
+[data-tutorial-zone="combat-grid"] > div > div {
+  max-width: calc(100% - 2px);
+  max-height: clamp(76px, 12.5vh, 126px);
+}
+
+[data-tutorial-zone="combat-grid"] > div > div div[title] {
+  max-width: 86%;
+  max-height: 86%;
 }
 
 body {
