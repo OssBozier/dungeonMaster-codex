@@ -180,19 +180,17 @@ function lzwDecompress(input) {
     newCode = getCode();
   }
 
-  // Post-pass for the 0x90 RLE quirk copied from DMExtract.
-  const fixed = Array.from(output);
-  for (let i = 0; i < fixed.length; i += 1) {
-    if (fixed[i] !== 0x90) continue;
-    const count = fixed[i + 1];
-    if (count === 0) {
-      fixed.splice(i, 2, 0x90);
+  // The run length includes the byte already emitted. 90 00 escapes a literal 90.
+  const fixed = [];
+  for (let i = 0; i < output.length; i += 1) {
+    if (output[i] !== 0x90) {
+      fixed.push(output[i]);
       continue;
     }
-    if (i === 0) continue;
-    const prev = fixed[i - 1];
-    fixed.splice(i, 2, ...new Array(count).fill(prev));
-    i += count - 1;
+    const count = output[++i];
+    if (count === undefined || (count && !fixed.length)) throw new Error('Invalid graphics run');
+    if (count === 0) fixed.push(0x90);
+    else for (let n = 1; n < count; n++) fixed.push(fixed[fixed.length - 1]);
   }
 
   return Buffer.from(fixed);
@@ -258,4 +256,6 @@ function main() {
   extractEntry(graphicsPath, Number(entryIndexRaw), mapPath, outDir);
 }
 
-main();
+if (require.main === module) main();
+
+module.exports = { detectHeader, lzwDecompress };

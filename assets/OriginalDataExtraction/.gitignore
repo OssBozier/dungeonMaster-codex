@@ -15,6 +15,22 @@
 !generated/
 !generated/**
 
+# Fixed inputs required by the reference and progression tests. Keep the
+# larger local export archive ignored.
+!reference_exports/
+!reference_exports/README.md
+!reference_exports/original_action_combos_runtime.json
+!reference_exports/original_actions_runtime.json
+!reference_exports/original_champion_progression_runtime.json
+!reference_exports/original_equipment_bonuses_runtime.json
+!reference_exports/original_experience_runtime.json
+!reference_exports/original_item_rules_runtime.json
+!reference_exports/original_magic_runtime.json
+!reference_exports/original_mirror_recruitment_runtime.json
+!reference_exports/original_skills_runtime.json
+!reference_exports/original_teleporters_runtime.json
+!reference_exports/original_ui_support_runtime.json
+
 # Keep small reference sources that are directly useful to understand or reproduce the tooling.
 !DM1GDED/
 DM1GDED/*
