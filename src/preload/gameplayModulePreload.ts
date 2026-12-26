@@ -1,7 +1,7 @@
 import { preloadGameDbData } from '../data/gameDbData';
 import { preloadDungeonBootstrapData } from '../data/dungeonData';
 
-type GameRootModule = typeof import('../GameRoot');
+type GameRootModule = typeof import('../AtariGameRoot');
 
 let gameRootModulePromise: Promise<GameRootModule> | null = null;
 let gameplayRenderCorePromise: Promise<void> | null = null;
@@ -14,7 +14,7 @@ let victoryScreenReady = false;
 export function preloadGameRootModule(): Promise<GameRootModule> {
     if (!gameRootModulePromise) {
         gameRootModulePromise = preloadDungeonBootstrapData()
-            .then(() => import('../GameRoot'));
+            .then(() => import('../AtariGameRoot'));
     }
     return gameRootModulePromise!;
 }
