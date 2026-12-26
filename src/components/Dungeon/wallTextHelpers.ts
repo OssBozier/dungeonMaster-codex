@@ -79,7 +79,7 @@ export function isDoorTileVisible(
 }
 
 export function resolveWallTextFace(map: GameMap, tile: GameTile, face: CardinalDir, text: string): CardinalDir {
-    if (text === 'WELCOME\nBRAVE\nADVENTURERS.') {
+    if (text === 'WELCOME BACK\nBRAVE\nADVENTURERS.' || text === 'WELCOME\nBRAVE\nADVENTURERS.') {
         return 'West';
     }
 

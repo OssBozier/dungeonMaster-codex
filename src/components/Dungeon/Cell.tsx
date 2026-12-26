@@ -3,7 +3,8 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { PhotonsRaDoorCurtain } from './PhotonsRaDoorCurtain';
 import { GRID_SIZE, WALL_HEIGHT } from '../../engine/constants';
-import { subscribePlateActivated } from '../../engine/store';
+import { subscribePlateActivated, useStore } from '../../engine/store';
+import { resolveFrontWallTarget } from '../../engine/systems/frontWallState';
 import type { ThreeEvent } from '@react-three/fiber';
 import type { Champion } from '../../data/champions';
 import type { CardinalDir } from '../../types/game';
@@ -64,12 +65,13 @@ const OPPOSITE_FACE: Record<CardinalDir, CardinalDir> = {
     West: 'East',
 };
 
-// Portrait + frame dimensions
-const PORTRAIT_W = GRID_SIZE  * 0.62;
-const PORTRAIT_H = WALL_HEIGHT * 0.62;
-const FRAME_W    = PORTRAIT_W + GRID_SIZE  * 0.10;
-const FRAME_H    = PORTRAIT_H + WALL_HEIGHT * 0.10;
-const FRAME_BORDER = GRID_SIZE * 0.05; // thickness of visible border
+// In the adjacent-square ST view a mirror is about 42 of 136 pixels high.
+// Keep its frame fully inside the camera and preserve the browser portrait ratio.
+const PORTRAIT_W = GRID_SIZE * 0.20;
+const PORTRAIT_H = PORTRAIT_W;
+const FRAME_W = GRID_SIZE * 0.25;
+const FRAME_H = FRAME_W;
+const FRAME_BORDER = (FRAME_W - PORTRAIT_W) / 2;
 
 function makeFrameTex(): THREE.CanvasTexture {
     const S = 256;
@@ -116,6 +118,32 @@ function makeFrameTex(): THREE.CanvasTexture {
 }
 
 const FRAME_TEX = makeFrameTex();
+
+function makeMirrorGlass(): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 128;
+    const ctx = canvas.getContext('2d')!;
+    const glass = ctx.createLinearGradient(0, 128, 128, 0);
+    glass.addColorStop(0, '#098995');
+    glass.addColorStop(0.48, '#00d3d1');
+    glass.addColorStop(1, '#07929c');
+    ctx.fillStyle = glass;
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = 'rgba(226,255,255,0.88)';
+    for (const [x, y, size] of [[19, 1, 23], [1, 39, 65], [76, 6, 45], [57, 91, 33], [95, 99, 17]]) {
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + size * 0.6, y + size * 0.4);
+        ctx.lineTo(x + size, y + size);
+        ctx.lineTo(x + size * 0.4, y + size * 0.6);
+        ctx.fill();
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+}
+
+const MIRROR_GLASS = makeMirrorGlass();
 
 function cloneTexture<T extends THREE.Texture>(
     texture: T,
@@ -223,10 +251,10 @@ const PortraitFrame: React.FC<{ wallFace: CardinalDir }> = ({ wallFace }) => {
     );
 };
 
-/** Empty dark canvas inside the frame (shown when champion has been recruited). */
+/** The mirror reflects light after the portrait has disappeared. */
 const FrameEmpty: React.FC<{ wallFace: CardinalDir }> = ({ wallFace }) => {
     const { pos, rot } = FACE_CONFIGS[wallFace];
-    const zOff = 0.004;
+    const zOff = 0.002;
     const fwdVec: [number,number,number] = [
         pos[0] !== 0 ? Math.sign(pos[0]) * zOff : 0,
         0,
@@ -236,7 +264,7 @@ const FrameEmpty: React.FC<{ wallFace: CardinalDir }> = ({ wallFace }) => {
     return (
         <mesh position={innerPos} rotation={rot}>
             <planeGeometry args={[PORTRAIT_W, PORTRAIT_H]} />
-            <meshBasicMaterial color="#e8e4dc" side={THREE.DoubleSide} />
+            <meshBasicMaterial map={MIRROR_GLASS} side={THREE.DoubleSide} />
         </mesh>
     );
 };
@@ -889,6 +917,27 @@ interface CellProps {
     onClick?: (e: ThreeEvent<MouseEvent>) => void;
 }
 
+function MirrorCandidate({ champion, face, onClick }: {
+    champion: Champion;
+    face: CardinalDir;
+    onClick: CellProps['onClick'];
+}) {
+    const fallen = useStore(state => !!state.deadChampions[champion.id]);
+    if (fallen) return null;
+
+    // The wall box and the back of the double-sided portrait are inert.
+    return (
+        <group onClick={event => {
+            const { position, direction } = useStore.getState();
+            if (resolveFrontWallTarget(position, direction).face === face) onClick?.(event);
+        }}>
+            <Suspense fallback={<ProceduralPortrait champion={champion} wallFace={face} />}>
+                <MirrorPortrait champion={champion} wallFace={face} />
+            </Suspense>
+        </group>
+    );
+}
+
 export const Cell: React.FC<CellProps> = ({ type, position, wallFace, champion, frameChampion, doorOpen, doorBroken, doorCrushPhase, doorOrientation, doorHasButton, doorButtonVisible, doorButtonSideSign, doorButtonFaceSign, doorType, onClick }) => {
     const baseWallTex = useLoadedTexture(`${texturesPath('wall.png')}?v=2`);
     const wallTex = useMemo(
@@ -906,7 +955,7 @@ export const Cell: React.FC<CellProps> = ({ type, position, wallFace, champion, 
     if (type === 'Mirror') {
         const face = wallFace ?? 'South';
         return (
-            <group position={position} onClick={onClick}>
+            <group position={position}>
                 <mesh>
                     <boxGeometry args={[GRID_SIZE, WALL_HEIGHT, GRID_SIZE]} />
                     <meshBasicMaterial map={wallTex} />
@@ -914,9 +963,7 @@ export const Cell: React.FC<CellProps> = ({ type, position, wallFace, champion, 
                 {frameChampion && <PortraitFrame wallFace={face} />}
                 {frameChampion && <FrameEmpty wallFace={face} />}
                 {champion && wallFace && (
-                    <Suspense fallback={<ProceduralPortrait champion={champion} wallFace={face} />}>
-                        <MirrorPortrait champion={champion} wallFace={face} />
-                    </Suspense>
+                    <MirrorCandidate champion={champion} face={face} onClick={onClick} />
                 )}
             </group>
         );
@@ -936,7 +983,8 @@ export const Cell: React.FC<CellProps> = ({ type, position, wallFace, champion, 
                         crushPhase={doorCrushPhase}
                         hasButton={hasBtn}
                         showButton={doorButtonVisible ?? hasBtn}
-                        buttonSideSign={doorButtonSideSign}
+                        // The switch sits on the viewer's right on either approach.
+                        buttonSideSign={doorButtonFaceSign ?? doorButtonSideSign}
                         buttonFaceSign={doorButtonFaceSign}
                         doorType={doorType}
                         onButtonClick={hasBtn && (doorButtonVisible ?? hasBtn) ? onClick : undefined}

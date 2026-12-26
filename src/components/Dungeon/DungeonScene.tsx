@@ -35,6 +35,8 @@ import { getFloorItemImage } from '../../data/itemImages';
 import { texturesPath } from '../../data/assetPaths';
 import { doorBlocksVision } from '../../data/doors';
 import { getDragPayload, hasActiveDragPayload } from '../UI/dragPayload';
+import { cameraBlend } from '../../engine/time';
+import { useDevOverlaysEnabled } from '../../devOverlays';
 import { useI18n } from '../../i18n';
 import { useLoadedTexture } from './useLoadedTexture';
 import {
@@ -104,7 +106,6 @@ function isDungeonRenderDebugEnabled(): boolean {
 }
 
 const RENDER_DEBUG_ENABLED = isDungeonRenderDebugEnabled();
-const CREATURE_DEBUG_OVERLAY_ENABLED = import.meta.env.DEV;
 
 const DEFAULT_RENDER_DEBUG_STATE: RenderDebugState = {
     wallTexts: true,
@@ -389,13 +390,13 @@ const CameraController = () => {
         prevPositionRef.current = position;
     }, [level, position, targetPos, targetRot]);
 
-    useFrame(() => {
+    useFrame((_, delta) => {
         if (!cameraRef.current) return;
-        cameraRef.current.position.lerp(targetPos, 0.12);
+        cameraRef.current.position.lerp(targetPos, cameraBlend(0.12, delta));
         let diff = targetRot - cameraRef.current.rotation.y;
         while (diff < -Math.PI) diff += Math.PI * 2;
         while (diff >  Math.PI) diff -= Math.PI * 2;
-        cameraRef.current.rotation.y += diff * 0.1;
+        cameraRef.current.rotation.y += diff * cameraBlend(0.1, delta);
     });
 
     return (
@@ -1229,6 +1230,8 @@ const TileGrid: React.FC<{
 // Scene
 export const DungeonScene = () => {
     const canvasHostRef = useRef<HTMLDivElement>(null);
+    const devOverlaysEnabled = useDevOverlaysEnabled();
+    const sleeping = useStore(s => s.sleeping);
     const [isItemDragActive, setIsItemDragActive] = useState(false);
     const [nativeDungeonDragPointer, setNativeDungeonDragPointer] = useState<{ x: number; y: number } | null>(null);
     const [renderDebug, setRenderDebug] = useState<RenderDebugState>(() => DEFAULT_RENDER_DEBUG_STATE);
@@ -1585,7 +1588,7 @@ export const DungeonScene = () => {
                 </div>
             )}
             <LevelNameOverlay level={level} />
-            {CREATURE_DEBUG_OVERLAY_ENABLED && (
+            {devOverlaysEnabled && (
                 <DungeonSceneCreatureDebugOverlay
                     level={level}
                     position={position}
@@ -1608,6 +1611,7 @@ export const DungeonScene = () => {
             <DarknessOverlay />
 
             <Canvas
+                frameloop={sleeping ? 'never' : 'always'}
                 dpr={1}
                 style={{ display: 'block', width: '100%', height: '100%' }}
                 gl={{
