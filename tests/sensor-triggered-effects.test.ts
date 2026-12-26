@@ -458,7 +458,8 @@ test('wall square events reach type 6 countdown sensors even when the countdown 
 
     state = applyPatch(state, dispatchTriggeredSensorEffect(remoteHoldSensor, 1, state, deps));
     assert.equal(state.sensorRuntimeData['1_77'], 0);
-    assert.equal(state.openDoors.size, 0);
+    // ST 1.2 coin slot 80 opens its door with the last required coin.
+    assert.deepEqual([...state.openDoors], ['1,1,2']);
 
     state = applyPatch(state, dispatchTriggeredSensorEffect(remoteHoldSensor, 1, state, deps));
     assert.equal(state.sensorRuntimeData['1_77'], 0);

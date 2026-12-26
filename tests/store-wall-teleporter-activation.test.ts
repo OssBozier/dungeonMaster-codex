@@ -687,6 +687,45 @@ test('level 7 front-pit also drops projectile items after they land on the pit s
     }
 });
 
+test('The Vault on map 2 opens on the second gold coin', async () => {
+    await preloadDungeonData();
+    const { useStore } = await import('../src/engine/store.js');
+    const initialState = enterDungeonForTest(useStore);
+
+    try {
+        useStore.getState().goToLevel(2, [14, 9], 'WEST');
+        const coins = ['first', 'second'].map(id => ({
+            id, category: 'Misc', typeId: 8, rawName: 'Gold Coin',
+            mapIndex: 2, x: 9, y: 14, tilePos: 'North',
+        } as const));
+        useStore.setState({
+            gamePhase: 'exploration',
+            paused: false,
+            championInventories: { 1: coins },
+            championEquipment: { 1: {} },
+            pendingSensorEvents: [],
+        });
+
+        const doorOpen = () => useStore.getState().openDoors.has('2,13,9');
+        let now = Date.now();
+        const insertCoin = (id: string) => withAudioStub(() => {
+            assert.equal(useStore.getState().useItemOnFrontWall(1, id, 'inventory'), true);
+            for (let tick = 0; tick < 2; tick++) {
+                now += 240;
+                useStore.getState().tickFrame(0.24, now);
+            }
+        });
+
+        assert.equal(doorOpen(), false);
+        insertCoin(coins[0].id);
+        assert.equal(doorOpen(), false, 'one coin must leave the door shut');
+        insertCoin(coins[1].id);
+        assert.equal(doorOpen(), true, 'two coins must open the door');
+    } finally {
+        useStore.setState(initialState, true);
+    }
+});
+
 test('level 3 gold coin wall slot opens the creature-only teleporter from the original walkthrough route', async () => {
     await preloadDungeonData();
     const { useStore } = await import('../src/engine/store.js');
