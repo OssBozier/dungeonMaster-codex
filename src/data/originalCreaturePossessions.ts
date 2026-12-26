@@ -5,13 +5,14 @@ type OriginalCreaturePossessionItem = {
     typeId: number;
     rawName: string;
     potionPower?: number;
+    charges?: number;
 };
 
 // Source-backed map-specific monster possessions from the original dungeon data.
 // Keys are original possession object words (root of the carried-object chain).
 export const ORIGINAL_CREATURE_POSSESSIONS_BY_WORD: Record<number, readonly OriginalCreaturePossessionItem[]> = {
     5143: [
-        { category: 'Weapon', typeId: 2, rawName: 'Torch' },
+        { category: 'Weapon', typeId: 2, rawName: 'Torch', charges: 15 },
         { category: 'Potion', typeId: 20, rawName: 'Empty Flask', potionPower: 0 },
     ],
     5207: [

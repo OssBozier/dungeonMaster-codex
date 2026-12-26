@@ -8,7 +8,6 @@ import type {
     TileType,
     TileObject,
     CardinalDir,
-    WallTextObject,
 } from '../types/game';
 import {
     getDungeonBootstrapSync,
@@ -86,17 +85,6 @@ function buildTile(mapIndex: number, raw: RawTile): GameTile {
             text: normalizeScrollText((object as TileObject & { text?: string }).text),
         };
     });
-
-    // Small runtime-only helper text in the Hall of Champions.
-    if (mapIndex === 0 && raw.x === 9 && raw.y === 3 && raw.type === 'Wall') {
-        objects.push({
-            category: 'Text',
-            index: 1000003,
-            tilePos: 'West' as CardinalDir,
-            visible: true,
-            text: 'CHOOSE YOUR\nFOUR CHAMPIONS',
-        } satisfies WallTextObject);
-    }
 
     return {
         ...raw,

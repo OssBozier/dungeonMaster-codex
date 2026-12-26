@@ -125,10 +125,16 @@ function buildWeaponAttackDerivedData(rawGameDb: unknown): WeaponAttackDerivedDa
         registerReferenceEntry(entry, displayNameToEntry, symbolNameToEntry);
     }
 
+    const attacksByIndex = new Map<number, RawAttack>(
+        (originalAtari?.i560?.attacks ?? []).map((attack) => [attack.index, attack]),
+    );
+    // English ST 1.2 I560 assigns War Cry to Parry (7). The older table
+    // uses Influence (14), which 1.2 awards separately for the fear check.
+    const warCry = attacksByIndex.get(8);
+    if (warCry) attacksByIndex.set(8, { ...warCry, skillNumber: 7 });
+
     return {
-        attacksByIndex: new Map<number, RawAttack>(
-            (originalAtari?.i560?.attacks ?? []).map((attack) => [attack.index, attack]),
-        ),
+        attacksByIndex,
         legalAttacksByIndex: new Map<number, RawLegalAttackClass>(
             (originalAtari?.i560?.legalAttackClasses ?? []).map((attackClass) => [attackClass.index, attackClass]),
         ),
@@ -209,8 +215,9 @@ export function getOriginalWeaponReference(item: FloorItem | undefined): WeaponP
 }
 
 function getItemAttackClassEntry(item: FloorItem | undefined): RawLegalAttackClass | null {
-    if (!item) return null;
     const derived = getWeaponAttackDerivedData();
+    // MENUS.C F389 selects action set 2 (Punch, Kick, War Cry) for an empty hand.
+    if (!item) return derived.legalAttacksByIndex.get(2) ?? null;
     if (item.category === 'Weapon') {
         const entry = getReferenceEntry(item);
         return entry?.legalAttacks ? {

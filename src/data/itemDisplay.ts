@@ -15,7 +15,8 @@ export function getDisplayedItemName(
     direction?: Direction,
 ): string {
     if ((item.category === 'Potion' && item.typeId === 24) || (item.category === 'Misc' && item.typeId === 1)) {
-        return (item.waterCharges ?? (item.category === 'Potion' ? 4 : 0)) > 0 ? 'Waterskin' : 'Empty Waterskin';
+        const hasWater = item.waterCharges === undefined ? item.category === 'Potion' : item.waterCharges > 0;
+        return hasWater ? 'Waterskin' : 'Empty Waterskin';
     }
     if (
         (item.category === 'Potion' && (item.typeId === 15 || item.typeId === 20))

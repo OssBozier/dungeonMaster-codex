@@ -3,6 +3,9 @@ import { resolveItemName } from './items';
 
 export type WaterContainerKind = 'waterskin' | 'flask';
 
+// The ST stores a waterskin's remaining rations in the top two bits of a misc item.
+export const WATERSKIN_CAPACITY = 3;
+
 export type WaterContainerState = {
     kind: WaterContainerKind;
     charges: number;
@@ -32,11 +35,10 @@ export function getWaterContainerState(item: FloorItem): WaterContainerState | n
     if (item.category === 'Potion' && item.typeId === 20) {
         return createWaterContainerState('flask', item.waterCharges ?? 0, 1, 'Potion', 15, 'Potion', 20);
     }
-    if (item.category === 'Potion' && item.typeId === 24) {
-        return createWaterContainerState('waterskin', item.waterCharges ?? 4, 4, 'Potion', 24, 'Misc', 1);
-    }
-    if (item.category === 'Misc' && item.typeId === 1) {
-        return createWaterContainerState('waterskin', item.waterCharges ?? 0, 4, 'Potion', 24, 'Misc', 1);
+    if ((item.category === 'Potion' && item.typeId === 24) || (item.category === 'Misc' && item.typeId === 1)) {
+        const saved = item.waterCharges ?? (item.category === 'Potion' ? WATERSKIN_CAPACITY : 0);
+        const charges = Math.max(0, Math.min(WATERSKIN_CAPACITY, saved));
+        return createWaterContainerState('waterskin', charges, WATERSKIN_CAPACITY, 'Potion', 24, 'Misc', 1);
     }
     return null;
 }
@@ -86,7 +88,7 @@ export function consumeWaterContainer(item: FloorItem): { nextItem: FloorItem; w
 
     return {
         nextItem,
-        waterGain: state.kind === 'flask' ? 800 : 1600,
+        waterGain: 800,
         staminaGain: 0,
     };
 }

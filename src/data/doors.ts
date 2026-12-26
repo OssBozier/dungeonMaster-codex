@@ -1,7 +1,6 @@
 import payload from '../assets/runtime/reference/original_doors_runtime.json';
 import type { FloorItem } from '../types/game';
 import { miscPath, texturesPath } from './assetPaths';
-import { MISC_TYPES, WEAPON_TYPES } from './items';
 import { isOriginalPouchCarriableItem } from './originalItemRules';
 
 export interface OriginalDoorDefinition {
@@ -35,19 +34,14 @@ export function doorBlocksThrownItems(doorType: number | undefined): boolean {
     return !getDoorDefinition(doorType)?.thrownItemsCanPassThrough;
 }
 
-function isKeyLikeItem(item: FloorItem): boolean {
-    if (item.category === 'Misc') return MISC_TYPES[item.typeId]?.key === true;
-    if (item.category === 'Weapon') return WEAPON_TYPES[item.typeId]?.type === 'Key';
-    return false;
-}
-
 export function doorBlocksThrownPhysicalItem(
     doorType: number | undefined,
     item: FloorItem | undefined,
 ): boolean {
     if (doorBlocksThrownItems(doorType)) return true;
     if (!item) return false;
-    if (isKeyLikeItem(item)) return true;
+    // In English ST 1.2 all sixteen pouch keys can pass through a grate.
+    // See scripts/atari-st12/door_throws.py for the actual Hall throws.
     return !isOriginalPouchCarriableItem(item);
 }
 

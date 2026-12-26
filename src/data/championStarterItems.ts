@@ -29,6 +29,7 @@ type StarterItemSpec = {
     category: FloorItem['category'];
     typeId: number;
     rawName: string;
+    charges?: number;
 };
 
 export interface ChampionStarterLoadout {
@@ -49,6 +50,7 @@ type TileItemObject = Extract<TileObject, { category: FloorItem['category'] }> &
     type: number;
     name?: string;
     rawName?: string;
+    charges?: number;
 };
 
 type HallMirrorObject = Extract<TileObject, { category: 'Sensor' }> & {
@@ -79,6 +81,7 @@ function buildHallStarterSpecs(): Record<number, ChampionStarterLoadout> {
             .map((object) => ({
                 category: object.category,
                 typeId: object.type,
+                ...(object.charges ? { charges: object.charges } : {}),
                 rawName: resolveItemName(
                     object.category,
                     object.type,
@@ -111,6 +114,7 @@ function buildStarterItem(
         category: spec.category,
         typeId: spec.typeId,
         rawName: spec.rawName,
+        ...(spec.charges ? { actionCharges: spec.charges, actionMaxCharges: spec.charges } : {}),
         mapIndex: 0,
         x: 0,
         y: 0,

@@ -544,7 +544,7 @@ const OFFICIAL_POTION_TYPES: Record<number, PotionDef> = {
 
 const OFFICIAL_MISC_TYPES: Record<number, MiscDef> = {
      0: { id:  0, name: 'Compass',            usable: false, description: 'Shows current direction' },
-     1: { id:  1, name: 'Waterskin',          usable: true,  description: 'Restores stamina when filled' },
+     1: { id:  1, name: 'Waterskin',          usable: true,  description: 'Holds three drinks of water' },
      2: { id:  2, name: 'Jewel Symal',        usable: false, description: ORIGINAL_MISC_EQUIPMENT_BONUS_DESCRIPTIONS[2] ?? '+15 Anti-Magic' },
      3: { id:  3, name: 'Illumulet',          usable: false, luminous: true, description: 'Produces light when lit' },
      4: { id:  4, name: 'Ashes',              usable: false, description: 'Remains of a champion' },
@@ -671,7 +671,6 @@ const SCROLL_TEXT_FIXUPS: Record<string, string> = {
     'ORCH': 'INVOKE FUL\nFOR A MAGIC\nTORCH',
     RTCUT: 'SHORTCUT',
     ACK: 'TURN BACK',
-    'WELCOME BACK\nBRAVE\nADVENTURERS.': 'WELCOME\nBRAVE\nADVENTURERS.',
     'COME BACK\nBRAVE\nADVENTURERS.': 'WELCOME\nBRAVE\nADVENTURERS.',
     'BRAVE\nADVENTURERS.': 'WELCOME\nBRAVE\nADVENTURERS.',
     'AVE\nADVENTURERS.': 'WELCOME\nBRAVE\nADVENTURERS.',

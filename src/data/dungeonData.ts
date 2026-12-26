@@ -1,3 +1,5 @@
+import { atariSt12Bootstrap, atariSt12Map, type DungeonMap } from './atariSt12Dungeon';
+
 export interface RawDungeonMapBounds {
     minX: number;
     minY: number;
@@ -87,7 +89,7 @@ export async function preloadDungeonBootstrapData(): Promise<void> {
     if (cachedDungeonBootstrap) return;
     if (!dungeonBootstrapPromise) {
         dungeonBootstrapPromise = import('../assets/runtime/dungeon/bootstrap.json').then((module) => {
-            cachedDungeonBootstrap = unwrapImportedModule(module);
+            cachedDungeonBootstrap = atariSt12Bootstrap(unwrapImportedModule(module) as RawDungeonBootstrap);
             return cachedDungeonBootstrap;
         });
     }
@@ -108,7 +110,7 @@ export async function preloadDungeonMapData(mapIndex: number): Promise<void> {
         }
 
         mapPromise = importer().then((module) => {
-            const mapData = unwrapImportedModule(module as { default: unknown });
+            const mapData = atariSt12Map(unwrapImportedModule(module as { default: DungeonMap }));
             cachedDungeonMaps.set(mapIndex, mapData);
             return mapData;
         });
